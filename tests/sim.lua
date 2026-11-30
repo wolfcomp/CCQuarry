@@ -152,6 +152,8 @@ local t20 = turtle(20, OW, { x = 2, y = 12, z = 2 }, 400, true)
 local t21 = turtle(21, OW, { x = 13, y = 12, z = 13 }, 3000, true)
 local t22 = turtle(22, OW, { x = 8, y = 12, z = 8 }, 3000, false)
 local t23 = turtle(23, END, { x = 101, y = 60, z = 101 }, 1000, true)
+-- Placed on the ground outside the chunk list: it must travel into the region by itself.
+local t24 = turtle(24, OW, { x = 28, y = 7, z = 28 }, 2000, true)
 
 cc.computer({
   id = 30,
@@ -266,7 +268,11 @@ end
 check(skipped > 0, ("bedrock and the protected chest were reported as skipped cells (%d)"):format(skipped))
 check(cc.getBlock(OW, PROTECTED) ~= nil, "protected chest still there")
 
-for _, t in ipairs({ t20, t21, t22, t23 }) do
+check((hub.files["/ccquarry/hub.log"] or ""):find("NO_WORK outside_claims to 24", 1, true) ~= nil,
+  "turtle 24 started outside the claims")
+check((t24.turtle.dug or 0) > 0, "turtle 24 travelled into the region and mined")
+
+for _, t in ipairs({ t20, t21, t22, t23, t24 }) do
   local st = readTable(t, "/ccquarry/state")
   print(("  turtle %d: state %s, site %s, fuel %d, moves %d, dug %d, at %d %d %d"):format(t.id, tostring(st and st.state),
     tostring(st and st.site), t.turtle.fuel, t.turtle.moves or 0, t.turtle.dug or 0, t.turtle.pos.x, t.turtle.pos.y,

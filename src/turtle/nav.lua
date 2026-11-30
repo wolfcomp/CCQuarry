@@ -186,6 +186,8 @@ function nav.move(dir, opts)
       if ok then return true end
       err = tostring(err)
       if err:find("fuel") then return false, "no_fuel" end
+      -- An unloaded chunk or the world edge never clears, so waiting would not help.
+      if err:find("world") then return false, "unloaded", err end
       -- Mobs and dropped entities block moves without a block in the way.
       if ATTACK[dir] then ATTACK[dir]() end
       tries = tries + 1

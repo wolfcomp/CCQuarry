@@ -28,7 +28,7 @@ local RETRY_IN = {
   code_mismatch = 30,
   dim_unverified = 30,
   no_site_in_dimension = 60,
-  outside_claims = 60,
+  outside_claims = 2,
   unregistered = 2,
 }
 
@@ -201,8 +201,21 @@ local function assignReply(req, payload)
   return H.ctx:reply(req, "ASSIGN", payload)
 end
 
-local function noWork(req, reason)
-  return H.ctx:reply(req, "NO_WORK", { reason = reason, retryIn = RETRY_IN[reason] or 15 })
+local function noWork(req, reason, enter)
+  return H.ctx:reply(req, "NO_WORK", { reason = reason, retryIn = RETRY_IN[reason] or 15, enter = enter })
+end
+
+-- Cells at the Park layer that other turtles hold or are on their way to.
+local function parkOccupied(site, exceptId)
+  local lanes = plan.lanes(site)
+  local occupied = {}
+  for _, o in pairs(H.reg.turtles) do
+    if o.id ~= exceptId and o.site == site.name then
+      if o.pose and lanes and o.pose.y == lanes.park then occupied[o.pose.x .. "," .. o.pose.z] = true end
+      if o.enter then occupied[o.enter.x .. "," .. o.enter.z] = true end
+    end
+  end
+  return occupied
 end
 
 local function workFor(t, req)
@@ -213,17 +226,29 @@ local function workFor(t, req)
     gate = gate,
     chunkSet = H.chunkSet(site),
   })
+  local enter
   if payload then
     t.unit = payload.unit
     t.cursor = payload.cursor
     t.noWork = nil
+    t.enter = nil
     log.info("ASSIGN %s to %d", payload.unit, t.id)
     H.save()
-  elseif reason ~= t.noWork then
-    t.noWork = reason
-    log.info("NO_WORK %s to %d", tostring(reason), t.id)
+  else
+    if reason ~= t.noWork then
+      t.noWork = reason
+      log.info("NO_WORK %s to %d", tostring(reason), t.id)
+    end
+    -- Work is only given on routes inside the chunk list, so a turtle outside it is sent the
+    -- shortest way into the region first.
+    if reason == "outside_claims" and t.pose then
+      enter = sched.entryPoint(H.plan, site, t.pose, parkOccupied(site, t.id))
+      t.enter = enter
+    else
+      t.enter = nil
+    end
   end
-  return payload, reason
+  return payload, reason, enter
 end
 
 -- Push flow (12.4) ------------------------------------------------------------------------------
@@ -529,10 +554,10 @@ function handlers.REQUEST_WORK(id, msg, now)
   if msg.pose then t.pose = msg.pose end
   t.cv = msg.cv
   if t.site then sites.heard(H.sites, t.site, now) end
-  local payload, reason = workFor(t, msg)
+  local payload, reason, enter = workFor(t, msg)
   H.changed()
   if payload then return assignReply(msg, payload) end
-  return noWork(msg, reason)
+  return noWork(msg, reason, enter)
 end
 
 function handlers.PROGRESS(id, msg, now)

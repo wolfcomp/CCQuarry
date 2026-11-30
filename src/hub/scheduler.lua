@@ -74,6 +74,40 @@ function sched.pick(site, turtle, chunkSet)
   return nil, "all_leased"
 end
 
+local function isShaft(region, sx, sz, x, z)
+  return (x - region.min.x) % sx == 0 and (z - region.min.z) % sz == 0
+end
+
+-- Where a turtle outside the chunk list enters the site: the nearest region cell, searched in
+-- growing rings so it is never a sector shaft (parked turtles wait above those) and never a
+-- cell in occupied ("x,z" of other turtles that wait or enter at the Park layer).
+function sched.entryPoint(p, site, pos, occupied)
+  local bestRegion, bx, bz, bestD
+  for _, r in ipairs(site.regions) do
+    local x = math.max(r.min.x, math.min(r.max.x, pos.x))
+    local z = math.max(r.min.z, math.min(r.max.z, pos.z))
+    local d = math.abs(x - pos.x) + math.abs(z - pos.z)
+    if not bestD or d < bestD then bestRegion, bx, bz, bestD = r, x, z, d end
+  end
+  if not bestRegion then return nil end
+  local r = bestRegion
+  local reach = math.max(r.max.x - r.min.x, r.max.z - r.min.z)
+  for ring = 0, reach do
+    for dx = -ring, ring do
+      for dz = -ring, ring do
+        if math.max(math.abs(dx), math.abs(dz)) == ring then
+          local x, z = bx + dx, bz + dz
+          if x >= r.min.x and x <= r.max.x and z >= r.min.z and z <= r.max.z
+            and not isShaft(r, p.sector.x, p.sector.z, x, z) and not (occupied and occupied[x .. "," .. z]) then
+            return { x = x, z = z }
+          end
+        end
+      end
+    end
+  end
+  return { x = bx, z = bz }
+end
+
 -- ctx: { live = site is LIVE, gate = code versions differ, chunkSet = allowed chunks }
 function sched.request(p, site, turtle, ctx)
   if not site then return nil, "no_site_in_dimension" end

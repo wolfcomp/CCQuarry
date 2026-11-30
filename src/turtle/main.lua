@@ -40,6 +40,7 @@ local CODES = {
   no_permission = "NO_PERMISSION",
   protected = "STUCK",
   undiggable = "STUCK",
+  unloaded = "STUCK",
 }
 
 -- These stop work on the unit for good, so the hub marks the unit FAILED for the operator.
@@ -310,6 +311,32 @@ local function inRegionPit()
     and S.pose.z <= rect.z2
 end
 
+-- The trip uses the one-way lane layers like any other trip, so it cannot meet another turtle
+-- head-on; it ends at the Park layer, where turtles wait.
+local function enterClaims(enter)
+  local l = lanes()
+  if not l then
+    T.wait(15)
+    return "IDLE"
+  end
+  local target = { x = enter.x, y = l.park, z = enter.z }
+  log.info("outside the claimed chunks: going to %d %d %d", target.x, target.y, target.z)
+  T.setState("TRAVEL")
+  local ok, code, msg = service.ensureTravelFuel(nil, service.routeCost(S.pose, target))
+  if not ok then
+    T.reportFault(code, msg)
+    return "FAULT"
+  end
+  local why, detail
+  ok, why, detail = nav.travel(target, { interrupt = function() return T.travelInterrupt(nil) end })
+  if ok then return "IDLE" end
+  if why == "recall" then return "PARK" end
+  if why == "move" then return "MOVING" end
+  if why == "release" then return "IDLE" end
+  T.reportFault(T.codeFor(why), "cannot reach the claimed area: " .. tostring(detail or why))
+  return "FAULT"
+end
+
 -- States ---------------------------------------------------------------------------------------
 
 local states = {}
@@ -351,6 +378,7 @@ function states.IDLE()
       return "IDLE"
     end
     if NO_WORK_PARK[reply.reason] then return "PARK" end
+    if reply.reason == "outside_claims" and reply.enter then return enterClaims(reply.enter) end
     -- Waiting outside the pit keeps the sector shaft free for the next turtle.
     if inRegionPit() then leavePit() end
     T.wait(reply.retryIn or 15)

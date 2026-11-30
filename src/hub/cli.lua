@@ -133,7 +133,7 @@ function commands.chunks(H, args)
 end
 
 local NO_WORK_HELP = {
-  outside_claims = "the route from the turtle leaves the chunks of quarry chunks; put it over the region",
+  outside_claims = "the turtle is outside the chunks of quarry chunks and travels into the region first",
   code_mismatch = "the turtle runs other code than the hub and must update first",
   paused = "quarry resume clears it",
   site_suspended = "no anchor or turtle of the site was heard for 30 s",
