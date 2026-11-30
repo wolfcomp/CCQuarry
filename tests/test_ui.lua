@@ -205,4 +205,37 @@ return function(t)
     ui.draw(H)
     t.ok(mon.find("Map: region"), "back on the map")
   end)
+
+  t.test("the turtle list relocates the selected turtle and retests its sector", function()
+    local relocated, rechecked = {}, {}
+    H.actions.relocate = function(id)
+      relocated[#relocated + 1] = id
+      return true, "relocate sent"
+    end
+    H.actions.recheckSector = function(site, region, i, id)
+      rechecked[#rechecked + 1] = ("%s/%s/s%d/%d"):format(site, region, i, id)
+      return true, "sector recheck started"
+    end
+    t.no(mon.find(" RELOCATE "), "no relocate on the map")
+    local x, y = mon.find(" list ")
+    ui.touch(H, x, y)
+    ui.draw(H)
+    x, y = mon.find(" RELOCATE ")
+    t.ok(x, "relocate button for the selected turtle")
+    ui.touch(H, x, y)
+    ui.draw(H)
+    t.eq(relocated[1], 20)
+    t.ok(mon.find("relocate sent"), "result message")
+    x, y = mon.find(" RETEST ")
+    t.ok(x, "retest button")
+    ui.touch(H, x, y)
+    ui.draw(H)
+    t.eq(#rechecked, 0, "no retest before the confirm")
+    t.ok(mon.find("Retest east s1, all bands?"), "confirm row")
+    x, y = mon.find(" YES ")
+    ui.touch(H, x, y)
+    ui.draw(H)
+    t.eq(rechecked[1], "ow/east/s1/20")
+    t.ok(mon.find("sector recheck started"), "result message")
+  end)
 end

@@ -543,8 +543,8 @@ local function drawSite(H)
     pages = drawPanel(H, site, split + 2, bodyTop, W - split - 1, bodyBottom - bodyTop + 1)
   end
   line(Hh - 2)
-  local info = S.sector and sectorDetail(H, site) or H.ui.message
-  local infoColor = S.sector and C.fg or C.dim
+  local info, infoColor = H.ui.message, C.dim
+  if not info and S.sector then info, infoColor = sectorDetail(H, site), C.fg end
   if not info then
     local overlap = plan.overlaps(site)[1]
     local lanes = plan.lanes(site)
@@ -557,11 +557,25 @@ local function drawSite(H)
   end
   local reg = site.regions[S.region]
   local multi = #site.regions > 1
-  at(1, Hh - 1, fit(info, multi and W - 19 or (reg and W - 10 or W)), infoColor)
-  if multi then button(W - 17, Hh - 1, "LAYOUT", function() S.confirm = "layout" end) end
-  if reg then button(W - 8, Hh - 1, "RECHECK", function() S.confirm = "recheck" end) end
+  local sel = S.panel == "list" and S.sel and H.reg.turtles[S.sel]
+  if sel and sel.site == site.name then
+    at(1, Hh - 1, fit(info, W - 19), infoColor)
+    button(W - 18, Hh - 1, "RELOCATE", function() H.ui.message = select(2, H.actions.relocate(sel.id)) end)
+    local ri, si = turtleSector(H, site, sel)
+    if ri then
+      local target = { region = site.regions[ri].name, i = si, id = sel.id }
+      button(W - 7, Hh - 1, "RETEST", function()
+        S.confirm = "retest"
+        S.target = target
+      end)
+    end
+  else
+    at(1, Hh - 1, fit(info, multi and W - 19 or (reg and W - 10 or W)), infoColor)
+    if multi then button(W - 17, Hh - 1, "LAYOUT", function() S.confirm = "layout" end) end
+    if reg then button(W - 8, Hh - 1, "RECHECK", function() S.confirm = "recheck" end) end
+  end
   if S.confirm and reg then
-    -- Both actions reset work and take leases from turtles, so one stray touch must not start them.
+    -- These actions reset work and take leases from turtles, so one stray touch must not start them.
     local prompt, act
     if S.confirm == "layout" then
       prompt = "Cut region overlaps?"
@@ -570,13 +584,18 @@ local function drawSite(H)
         S.sector = nil
         return H.actions.layout(site.name)
       end
+    elseif S.confirm == "retest" then
+      local target = S.target
+      prompt = ("Retest %s s%d, all bands?"):format(target.region, target.i)
+      act = function() return H.actions.recheckSector(site.name, target.region, target.i, target.id) end
     else
       prompt = ("Recheck %s, all bands?"):format(reg.name)
       act = function() return H.actions.recheck(site.name, reg.name) end
     end
     local x = 1
-    at(x, Hh, fit(prompt, 24), C.warn)
-    x = button(x + 25, Hh, "YES", function()
+    local pw = math.min(math.max(24, #prompt), W - 10)
+    at(x, Hh, fit(prompt, pw), C.warn)
+    x = button(x + pw + 1, Hh, "YES", function()
       H.ui.message = select(2, act())
       S.confirm = nil
     end)

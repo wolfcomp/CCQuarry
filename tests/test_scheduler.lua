@@ -203,6 +203,28 @@ return function(t)
     t.eq(sched.request(p, site, turtle(1), LIVE).unit, "ow/a/s0/b0")
   end)
 
+  t.test("a sector recheck resets one sector and frees the turtle for it", function()
+    local p, site = world()
+    local r = plan.region(site, "a")
+    for _, s in ipairs(r.sectors) do s.d, s.sk = plan.bandCount(r), 2 end
+    local s1, s3 = r.sectors[2], r.sectors[4]
+    s1.f = true
+    s3.d, s3.c, s3.h = 1, 12, 7
+    site.finished = true
+    local revoked = sched.recheckSector(p, site, r, s1, 7)
+    t.eq(#revoked, 1)
+    t.eq(revoked[1].unit, "ow/a/s3/b1", "the other lease of the turtle")
+    t.ok(s1.d == 0 and s1.c == 0 and s1.sk == 0 and not s1.f, "sector reset")
+    t.eq(s3.d, 1, "other sectors keep their bands")
+    t.eq(s3.c, 12, "the released sector keeps its cursor")
+    t.eq(s3.h, nil, "the released sector is free")
+    t.no(r.sweep, "no sweep for one sector")
+    t.no(site.finished, "site open again")
+    local tt = turtle(7, 12, 12)
+    tt.lastSector = { site = "ow", region = "a", i = 1 }
+    t.eq(sched.request(p, site, tt, LIVE).unit, "ow/a/s1/b0")
+  end)
+
   t.test("after a recheck the region gives out sectors from its min corner", function()
     local p, site = world()
     local r = plan.region(site, "a")

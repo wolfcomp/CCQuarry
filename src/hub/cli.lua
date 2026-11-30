@@ -210,10 +210,14 @@ usage.abort = "abort [site]"
 commands.abort = action("abort")
 usage.retry = "retry <unit>"
 commands.retry = action("retry")
-usage.recheck = "recheck <site> [region]"
+usage.recheck = "recheck <site> [region] [sector]"
 function commands.recheck(H, args)
   if not args[1] then return fail("Usage: quarry " .. usage.recheck) end
-  report(H.actions.recheck(args[1], args[2]))
+  if args[3] then
+    report(H.actions.recheckSector(args[1], args[2], args[3]))
+  else
+    report(H.actions.recheck(args[1], args[2]))
+  end
 end
 usage.layout = "layout <site>"
 function commands.layout(H, args)
@@ -222,6 +226,8 @@ function commands.layout(H, args)
 end
 usage.forget = "forget <id>"
 commands.forget = action("forget")
+usage.relocate = "relocate <id>"
+commands.relocate = action("relocate")
 
 usage.move = "move <id> <site>"
 function commands.move(H, args)

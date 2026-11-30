@@ -231,13 +231,32 @@ end
 -- All bands of the region are PENDING again. Empty cells cost one move and no dig, so a turtle
 -- only digs where blocks are left. region.bedrock stays, because the last band ends again at
 -- the same bedrock. Returns the leases this takes from turtles.
+local function resetSector(site, region, s, revoked)
+  if s.h then revoked[#revoked + 1] = { turtle = s.h, unit = plan.currentUnitId(site, region, s) } end
+  s.d, s.c, s.h, s.u, s.f, s.sk = 0, 0, nil, 0, nil, 0
+end
+
 function sched.recheck(site, region)
   local revoked = {}
-  for _, s in ipairs(region.sectors) do
-    if s.h then revoked[#revoked + 1] = { turtle = s.h, unit = plan.currentUnitId(site, region, s) } end
-    s.d, s.c, s.h, s.u, s.f, s.sk = 0, 0, nil, 0, nil, 0
-  end
+  for _, s in ipairs(region.sectors) do resetSector(site, region, s, revoked) end
   region.sweep = true
+  site.finished = false
+  return revoked
+end
+
+-- All bands of one sector are PENDING again. turtleId, if given, loses any other lease, so that
+-- turtle is free to take this sector next.
+function sched.recheckSector(p, site, region, s, turtleId)
+  local revoked = {}
+  resetSector(site, region, s, revoked)
+  if turtleId then
+    local hs, hr, held = sched.holding(p, turtleId)
+    if held then
+      local unit = plan.currentUnitId(hs, hr, held)
+      revoked[#revoked + 1] = { turtle = turtleId, unit = unit }
+      sched.release(p, unit, turtleId)
+    end
+  end
   site.finished = false
   return revoked
 end

@@ -261,6 +261,21 @@ local function push20()
 end
 cc.at(200, push20)
 
+-- A relocate makes turtle 24 reboot while it mines. Turtle 24 must get its position and facing
+-- from GPS again and then continue to work.
+local relocated
+local function relocate24()
+  local st = readTable(t24, "/ccquarry/state")
+  if st and st.state == "MINE" and t24.dim == OW then
+    relocated = sim.time
+    print(("[%6.1f] relocate turtle 24 while it mines %s"):format(sim.time, tostring(st.unit and st.unit.unit)))
+    hub:type("quarry relocate 24")
+    return
+  end
+  if sim.time < 900 then cc.at(sim.time + 2, relocate24) end
+end
+cc.at(250, relocate24)
+
 local function allMined(dim, min, max)
   for x = min.x, max.x do
     for y = min.y, max.y do
@@ -378,6 +393,14 @@ check(cc.getBlock(OW, PROTECTED) ~= nil, "protected chest still there")
 check((hub.files["/ccquarry/hub.log"] or ""):find("NO_WORK outside_claims to 24", 1, true) ~= nil,
   "turtle 24 started outside the claims")
 check((t24.turtle.dug or 0) > 0, "turtle 24 travelled into the region and mined")
+local log24 = t24.files["/ccquarry/turtle.log"] or ""
+local rebootAt = log24:find("relocate: reboot", 1, true)
+check(relocated and rebootAt, "turtle 24 rebooted for a relocate while it mined")
+check(rebootAt and log24:find("registered: site ow", rebootAt, true), "turtle 24 registered again after the relocate")
+local st24 = readTable(t24, "/ccquarry/state")
+local real24 = t24.turtle
+check(st24 and st24.pose and st24.pose.x == real24.pos.x and st24.pose.y == real24.pos.y and st24.pose.z == real24.pos.z
+  and st24.pose.facing == real24.facing, "turtle 24's journal pose and facing match the real ones at the end")
 
 for _, t in ipairs({ t20, t21, t22, t23, t24 }) do
   local st = readTable(t, "/ccquarry/state")

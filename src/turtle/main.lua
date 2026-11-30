@@ -109,6 +109,15 @@ function T.idleChecks()
     T.save()
     os.reboot()
   end
+  -- The boot always takes the position from GPS. It does the facing check only when the
+  -- facing is not known.
+  if T.ctl.relocate and not S.pending and not S.service then
+    T.ctl.relocate = nil
+    if S.pose then S.pose.facing = nil end
+    T.save()
+    log.info("relocate: reboot for a new GPS fix and facing check")
+    os.reboot()
+  end
   if T.ctl.update and not S.pending and not S.service then
     local ref = T.ctl.update
     T.ctl.update = nil

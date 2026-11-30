@@ -435,6 +435,15 @@ function H.actions.forget(id)
   return true, "forgot turtle " .. id .. " and released its leases"
 end
 
+local function revokeAll(list)
+  for _, e in ipairs(list) do
+    send(e.turtle, H.ctx:msg("REVOKE", { unit = e.unit }))
+    local t = H.reg.turtles[e.turtle]
+    if t and t.unit == e.unit then t.unit = nil end
+  end
+  return #list
+end
+
 function H.actions.recheck(siteName, regionName)
   local site = H.site(siteName)
   if not site then return false, "no site " .. tostring(siteName) end
@@ -446,16 +455,28 @@ function H.actions.recheck(siteName, regionName)
   end
   local revoked = 0
   for _, r in ipairs(regions) do
-    for _, e in ipairs(sched.recheck(site, r)) do
-      send(e.turtle, H.ctx:msg("REVOKE", { unit = e.unit }))
-      local t = H.reg.turtles[e.turtle]
-      if t and t.unit == e.unit then t.unit = nil end
-      revoked = revoked + 1
-    end
+    revoked = revoked + revokeAll(sched.recheck(site, r))
   end
   log.info("recheck of %s%s: %d leases revoked", site.name, regionName and ("/" .. regionName) or "", revoked)
   H.planChanged()
   return true, ("recheck %s%s: every band is walked again"):format(site.name, regionName and ("/" .. regionName) or "")
+end
+
+-- turtleId, if given, gets the sector next through the lastSector affinity of the scheduler.
+function H.actions.recheckSector(siteName, regionName, i, turtleId)
+  local site = H.site(siteName)
+  if not site then return false, "no site " .. tostring(siteName) end
+  local r = plan.region(site, regionName or "")
+  if not r then return false, "no region " .. tostring(regionName) .. " in " .. site.name end
+  local s = plan.sector(r, tonumber(i) or -1)
+  if not s then return false, ("no sector %s in %s/%s"):format(tostring(i), site.name, r.name) end
+  local t = H.reg.turtles[tonumber(turtleId) or -1]
+  local revoked = revokeAll(sched.recheckSector(H.plan, site, r, s, t and t.id))
+  if t then t.lastSector = { site = site.name, region = r.name, i = s.i } end
+  log.info("recheck of %s/%s/s%d for %s: %d leases revoked", site.name, r.name, s.i,
+    t and ("turtle " .. t.id) or "any turtle", revoked)
+  H.planChanged()
+  return true, ("recheck %s/%s s%d: every band is walked again"):format(site.name, r.name, s.i)
 end
 
 function H.actions.layout(siteName)
@@ -463,11 +484,7 @@ function H.actions.layout(siteName)
   if not site then return false, "no site " .. tostring(siteName) end
   local changes, revoked = plan.separateRegions(H.plan, site.name)
   if #changes == 0 then return true, "no regions of " .. site.name .. " overlap" end
-  for _, e in ipairs(revoked) do
-    send(e.turtle, H.ctx:msg("REVOKE", { unit = e.unit }))
-    local t = H.reg.turtles[e.turtle]
-    if t and t.unit == e.unit then t.unit = nil end
-  end
+  revokeAll(revoked)
   local parts = {}
   for _, c in ipairs(changes) do
     parts[#parts + 1] = c.from .. " -> " .. (#c.into > 0 and table.concat(c.into, ",") or "removed")
@@ -496,6 +513,13 @@ function H.actions.reboot(id)
   if not id or not H.reg.turtles[id] then return false, "no turtle " .. tostring(id) end
   H.command(id, "reboot")
   return true, "turtle " .. id .. " will reboot"
+end
+
+function H.actions.relocate(id)
+  id = tonumber(id)
+  if not id or not H.reg.turtles[id] then return false, "no turtle " .. tostring(id) end
+  H.command(id, "relocate")
+  return true, "turtle " .. id .. " will reboot and take its position and facing from GPS"
 end
 
 -- Message handlers -----------------------------------------------------------------------------

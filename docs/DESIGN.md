@@ -629,7 +629,7 @@ Hub to turtle:
 | `REVOKE` | unit | The lease is gone (expired, or the hub no longer has the turtle as holder). Turtle stops at the next safe point and returns to IDLE |
 | `DOCK_GRANT` / `DOCK_WAIT` | dock index + pos / queue position, noDocks? | Dock lease |
 | `YIELD` | move (`park` or `aside`) | Step aside to clear a lane (7.3) |
-| `CMD` | `pause`, `resume`, `recall`, `move{site, dim}`, `abort`, `reboot`, `release`, `update{ref}` | Fleet, site or single-turtle command. The remote ACKs at once and acts at its next safe point. `update` also goes to anchors and viewers (12.4). Anchors also take `reboot` |
+| `CMD` | `pause`, `resume`, `recall`, `move{site, dim}`, `abort`, `reboot`, `relocate`, `release`, `update{ref}` | Fleet, site or single-turtle command. The remote ACKs at once and acts at its next safe point. `update` also goes to anchors and viewers (12.4). Anchors also take `reboot` |
 | `ACK` | `re` | Request handled. Some replies carry more fields (above) |
 
 `siteCfg` holds: name, dim, lanes {T, L0, L1, L2, L3, park}, docks, pickup (the first dock, or nil), protect, junk, junkEnabled, limits, minFreeSlots, refuelAt, fuelReserve, autoRefuel, enderChests, paused, recalled.
@@ -867,6 +867,8 @@ s12: band 4/44 LEASED cursor 17/64 holder 3 skipped 0
 
 The turtle list hides the map and shows only the turtles of the site, one per row, with the sector of each turtle (found as for the map selection below), the bands done in that sector, the sector status and the part of the sector that is mined. The status is `DONE`, `FAILED`, `MINING` (this turtle holds the lease), `LEASED` (another turtle holds it), `STARTED` or `NEW`. On a monitor narrower than 69 characters, the Label, Inv and then Fuel columns drop out. Touch a row to select the turtle and show its sector on the info line. `[pg-]` and `[pg+]` page the list and `[map]` goes back to the map.
 
+With a turtle selected, the info line of the list has `[RELOCATE]` and `[RETEST]` in place of `[LAYOUT]` and `[RECHECK]`. `[RELOCATE]` is `quarry relocate <id>`: the turtle reboots and takes its position and facing from GPS again. `[RETEST]` shows when the turtle is in a sector. It asks `Retest <region> s<i>, all bands?` with `[YES]` and `[x]`, then makes every band of that sector PENDING again (`quarry recheck <site> <region> <sector>`). The turtle releases any other unit it holds, and the scheduler gives it this sector next through sector affinity (rule 8 in 5.3), so the same turtle walks the sector again from the top band. A result message takes the place of the sector detail on the info line until the next touch.
+
 Touch a turtle row to select the turtle. The map then shows the turtle's map cell with its last id digit in black on white. That cell is the sector under the turtle's position, or the sector of its held unit when the turtle is outside the region (on a lane, for example). When that sector is in another region, the map changes to that region. The selected turtle also gets per-turtle buttons on the bottom line: `PAUSE`, `RESUME`, `RECALL`, `MOVE` (then one button per other site), `REBOOT`, `RELEASE` (release the held unit) and `x`. The overview has the same row for the selected turtle.
 
 A site that is not `LIVE` is drawn dimmed, with the time since it was last heard (`unloaded 340s`). The alert line shows quarry-wide faults (`STORAGE_FULL`, `NO_FUEL_IN_STORAGE`). The info line shows the lane altitudes when no sector is selected.
@@ -901,6 +903,8 @@ Scale: on the first draw the UI picks the largest text scale of 2, 1.5, 1 and 0.
 | `quarry hints` | Show rebalance hints |
 | `quarry retry <unit>` | FAILED to PENDING |
 | `quarry recheck <site> [region]` | Make every band of the region (or of all regions of the site) PENDING again, with cursor 0 and skipped count 0, and open a finished site again. Holders of a lease in those regions get `REVOKE`. Turtles walk every band again: an empty cell costs one move and no dig, so they dig only blocks that are left or came back. A region with `bedrock` (6.4) keeps it, so the last band ends at the bedrock again. The region gives out its sectors from the min corner until it is done again (rule 12 in 5.3). Site progress starts again from 0% |
+| `quarry recheck <site> <region> <sector>` | The same for one sector (its index, as in `s12`), with no min-corner order. Only the holder of that sector gets `REVOKE` |
+| `quarry relocate <id>` | The turtle reboots at its next safe point (with `pending` and `service` empty) and forgets its facing, so the boot takes the position from GPS and runs the facing check again (10.1). It keeps its unit, and a turtle in `FAULT` boots back into `FAULT` |
 | `quarry forget <id>` | Remove a dead turtle, release its unit and dock leases now, and drop its queued commands |
 | `quarry update [--ref <commit>]` | Update the hub from git, restart, then push the same commit to every turtle, anchor and viewer (12.4). Hub terminal only |
 | `quarry abort [site]` | Recall and mark the site (or the quarry) finished |

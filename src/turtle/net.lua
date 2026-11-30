@@ -29,6 +29,7 @@ function CMD.abort() T.ctl.recall = true end
 function CMD.move(msg) T.ctl.move = { site = msg.site, dim = msg.dim } end
 function CMD.reboot() T.ctl.reboot = true end
 function CMD.release() T.ctl.release = true end
+function CMD.relocate() T.ctl.relocate = true end
 function CMD.update(msg)
   if msg.ref and not proto.safeRef(msg.ref) then
     log.warn("ignored unsafe update ref")
