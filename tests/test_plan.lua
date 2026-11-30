@@ -117,7 +117,9 @@ return function(t)
     r.sectors[1].c = 0
     t.eq(plan.siteRemaining(site), 192)
     t.eq(plan.siteProgress(site), 0.5)
+    t.eq(plan.sectorProgress(r, r.sectors[1]), 0.5)
     r.sectors[1].d = 2
+    t.eq(plan.sectorProgress(r, r.sectors[1]), 1)
     t.ok(plan.siteComplete(site), "complete")
   end)
 

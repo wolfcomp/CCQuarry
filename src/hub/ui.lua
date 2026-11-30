@@ -315,7 +315,7 @@ local function drawMap(H, site, x0, y0, mw, mh)
   end
 end
 
-local function turtleRow(t)
+local function turtleFields(t)
   local fuel = "--"
   if t.fuel and t.fuelLimit and t.fuelLimit > 0 then fuel = ("%d%%"):format(math.floor(t.fuel * 100 / t.fuelLimit)) end
   local inv = t.freeSlots and ("%d/14"):format(14 - t.freeSlots) or "--"
@@ -323,7 +323,19 @@ local function turtleRow(t)
   if state == "IDLE" and t.noWork then state = t.noWork end
   if t.liveness ~= "OK" then state = t.liveness end
   if t.fault then state = t.fault.code end
-  return fit(t.id, 4) .. fit(t.label or "", 7) .. fit(state, 10) .. fit(fuel, 6) .. inv, t
+  return state, fuel, inv
+end
+
+local function turtleRow(t)
+  local state, fuel, inv = turtleFields(t)
+  return fit(t.id, 4) .. fit(t.label or "", 7) .. fit(state, 10) .. fit(fuel, 6) .. inv
+end
+
+local function turtleColor(t)
+  if S.sel == t.id then return C.head end
+  if t.fault or t.liveness == "LOST" then return C.bad end
+  if t.liveness == "STALE" then return C.warn end
+  return C.fg
 end
 
 -- The right panel of a site page shows either the turtles or the anchors of the site.
@@ -337,6 +349,10 @@ end
 
 local function drawTurtles(H, site, x0, y0, tw, th)
   panelHeader(x0, y0, tw, "Turtles", "anchors")
+  button(x0 + tw - 16, y0, "list", function()
+    S.panel = "list"
+    S.tpage = 1
+  end)
   at(x0, y0 + 1, fit(fit("ID", 4) .. fit("Label", 7) .. fit("State", 10) .. fit("Fuel", 6) .. "Inv", tw), C.dim)
   local list = registry.list(H.reg, site.name)
   local per = math.max(1, th - 2)
@@ -345,11 +361,7 @@ local function drawTurtles(H, site, x0, y0, tw, th)
   for i = 1, per do
     local t = list[(S.tpage - 1) * per + i]
     if not t then break end
-    local text = turtleRow(t)
-    local fg = C.fg
-    if t.fault or t.liveness == "LOST" then fg = C.bad elseif t.liveness == "STALE" then fg = C.warn end
-    if S.sel == t.id then fg = C.head end
-    at(x0, y0 + 1 + i, fit(text, tw), fg)
+    at(x0, y0 + 1 + i, fit(turtleRow(t), tw), turtleColor(t))
     local id = t.id
     region(x0, y0 + 1 + i, x0 + tw - 1, y0 + 1 + i, function()
       S.sel = id
@@ -358,6 +370,78 @@ local function drawTurtles(H, site, x0, y0, tw, th)
       if ri and ri ~= S.region then
         S.region = ri
         S.sector = nil
+      end
+    end)
+  end
+  return pages
+end
+
+local function sectorStatus(reg, s, id)
+  if plan.sectorDone(reg, s) then return "DONE", C.ok end
+  if s.f then return "FAILED", C.bad end
+  if s.h == id then return "MINING", C.head end
+  if s.h then return "LEASED", C.warn end
+  if s.d > 0 or s.c > 0 then return "STARTED", C.fg end
+  return "NEW", C.dim
+end
+
+local function drawTurtleList(H, site, x0, y0, tw, th)
+  at(x0, y0, fit("Turtles of " .. site.name, tw - 6), C.head)
+  button(x0 + tw - 5, y0, "map", function()
+    S.panel = "turtles"
+    S.tpage = 1
+  end)
+  local spare = tw - 50
+  local showFuel, showInv, showLabel = spare >= 6, spare >= 12, spare >= 19
+  local sectorW = math.min(24, 15 + spare - (showFuel and 6 or 0) - (showInv and 6 or 0) - (showLabel and 7 or 0))
+  local function row(y, v, fg, statusFg)
+    local x = x0
+    local function cell(text, w, col)
+      at(x, y, fit(text, w), col or fg)
+      x = x + w
+    end
+    cell(v.id, 4)
+    if showLabel then cell(v.label, 7) end
+    cell(v.state, 10)
+    if showFuel then cell(v.fuel, 6) end
+    if showInv then cell(v.inv, 6) end
+    cell(v.sector, sectorW)
+    cell(v.bands, 8)
+    cell(v.status, 8, statusFg)
+    cell(v.done, 5)
+  end
+  row(y0 + 1, { id = "ID", label = "Label", state = "State", fuel = "Fuel", inv = "Inv", sector = "Sector",
+    bands = "Bands", status = "Status", done = "Done" }, C.dim)
+  local list = registry.list(H.reg, site.name)
+  if #list == 0 then at(x0, y0 + 2, fit("No turtles at this site", tw), C.dim) end
+  local per = math.max(1, th - 2)
+  local pages = math.max(1, math.ceil(#list / per))
+  if S.tpage > pages then S.tpage = pages end
+  for i = 1, per do
+    local t = list[(S.tpage - 1) * per + i]
+    if not t then break end
+    local state, fuel, inv = turtleFields(t)
+    local v = { id = t.id, label = t.label or "", state = state, fuel = fuel, inv = inv,
+      sector = "--", bands = "--", status = "--", done = "--" }
+    local ri, si = turtleSector(H, site, t)
+    local reg = ri and site.regions[ri]
+    local s = reg and plan.sector(reg, si)
+    local statusFg
+    if s then
+      v.sector = ("s%d %s"):format(s.i, reg.name)
+      v.bands = ("%d/%d"):format(s.d, plan.bandCount(reg))
+      v.status, statusFg = sectorStatus(reg, s, t.id)
+      v.done = math.floor(plan.sectorProgress(reg, s) * 100) .. "%"
+    end
+    local y = y0 + 1 + i
+    row(y, v, turtleColor(t), statusFg)
+    local id = t.id
+    region(x0, y, x0 + tw - 1, y, function()
+      S.sel = id
+      S.moving = false
+      if s then
+        S.region = ri
+        S.sector = { region = reg.name, i = s.i }
       end
     end)
   end
@@ -447,12 +531,17 @@ local function drawSite(H)
     S.confirm = nil
   end)
   line(2)
-  local split = math.floor(W / 2)
   local bodyTop, bodyBottom = 3, Hh - 3
-  for y = bodyTop, bodyBottom do at(split, y, "|", C.dim) end
-  drawMap(H, site, 1, bodyTop, split - 2, bodyBottom - bodyTop + 1)
-  local drawPanel = S.panel == "anchors" and drawAnchors or drawTurtles
-  local pages = drawPanel(H, site, split + 2, bodyTop, W - split - 1, bodyBottom - bodyTop + 1)
+  local pages
+  if S.panel == "list" then
+    pages = drawTurtleList(H, site, 1, bodyTop, W, bodyBottom - bodyTop + 1)
+  else
+    local split = math.floor(W / 2)
+    for y = bodyTop, bodyBottom do at(split, y, "|", C.dim) end
+    drawMap(H, site, 1, bodyTop, split - 2, bodyBottom - bodyTop + 1)
+    local drawPanel = S.panel == "anchors" and drawAnchors or drawTurtles
+    pages = drawPanel(H, site, split + 2, bodyTop, W - split - 1, bodyBottom - bodyTop + 1)
+  end
   line(Hh - 2)
   local info = S.sector and sectorDetail(H, site) or H.ui.message
   local infoColor = S.sector and C.fg or C.dim

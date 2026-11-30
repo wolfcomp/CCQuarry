@@ -820,7 +820,7 @@ Site page:
 ```
 end-1 (the_end)  LIVE   63.5%   ETA 9h40m                              [< back]
 -------------------------------------------------------------------------------
-Map: region outer-1 (1/2)              | Turtles                     [anchors]
+Map: region outer-1 (1/2)              | Turtles              [list] [anchors]
 ########....                           | ID  Label  State     Fuel  Inv
 ##3###1.4..                            | 3   t-03   MINE      62%   9/14
 #####2##:::                            | 1   t-01   SERVICE   18%   14/14
@@ -849,6 +849,23 @@ Touch a sector to see its current band, status, cursor, holder and skipped count
 `[LAYOUT]` shows when the site has 2 or more regions. It asks `Cut region overlaps?` with `[YES]` and `[x]` in the same way, then runs `quarry layout <site>` (5.1) and shows the first region on the map. When regions overlap, the info line shows `Regions <a> and <b> overlap: touch LAYOUT` in red in place of the lane altitudes.
 
 The right panel shows the turtles of the site, or its anchors after a touch on `[anchors]`. The turtle State column shows the fault code, else `STALE` or `LOST`, else the `NO_WORK` reason for an idle turtle, else the turtle state. Faulted and `LOST` rows are red, `STALE` rows are yellow. The anchor panel shows id, position (as the anchor sends it in GPS replies, so a typo shows up), and the time since it was last heard. An anchor not heard for 30 s is red, and an anchor on another commit is yellow. Its last line warns `Need 4 or more anchors` when the site has fewer than 4, else it shows the anchor count and their y range.
+
+Turtle list (after a touch on `[list]`):
+
+```
+end-1 (the_end)  LIVE   63.5%   ETA 9h40m                              [< back]
+-------------------------------------------------------------------------------
+Turtles of end-1                                                          [map]
+ID  Label  State     Fuel  Inv   Sector                  Bands   Status  Done
+3   t-03   MINE      62%   9/14  s12 outer-1             4/44    MINING  9%
+1   t-01   SERVICE   18%   14/14 s3 outer-1              44/44   DONE    100%
+7   t-07   PICKUP    90%   0/14  --                      --      --      --
+-------------------------------------------------------------------------------
+s12: band 4/44 LEASED cursor 17/64 holder 3 skipped 0
+[PAUSE SITE] [RESUME] [RECALL SITE] [<] [>] [pg-] [pg+]
+```
+
+The turtle list hides the map and shows only the turtles of the site, one per row, with the sector of each turtle (found as for the map selection below), the bands done in that sector, the sector status and the part of the sector that is mined. The status is `DONE`, `FAILED`, `MINING` (this turtle holds the lease), `LEASED` (another turtle holds it), `STARTED` or `NEW`. On a monitor narrower than 69 characters, the Label, Inv and then Fuel columns drop out. Touch a row to select the turtle and show its sector on the info line. `[pg-]` and `[pg+]` page the list and `[map]` goes back to the map.
 
 Touch a turtle row to select the turtle. The map then shows the turtle's map cell with its last id digit in black on white. That cell is the sector under the turtle's position, or the sector of its held unit when the turtle is outside the region (on a lane, for example). When that sector is in another region, the map changes to that region. The selected turtle also gets per-turtle buttons on the bottom line: `PAUSE`, `RESUME`, `RECALL`, `MOVE` (then one button per other site), `REBOOT`, `RELEASE` (release the held unit) and `x`. The overview has the same row for the selected turtle.
 

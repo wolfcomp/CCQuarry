@@ -388,6 +388,11 @@ function plan.sectorRemaining(region, s)
   return area * rowsLeft - math.min(s.c, area) * band.layers
 end
 
+function plan.sectorProgress(region, s)
+  local total = plan.sectorArea(s) * (region.max.y - region.min.y + 1)
+  return (total - plan.sectorRemaining(region, s)) / total
+end
+
 function plan.regionVolume(region)
   return (region.max.x - region.min.x + 1) * (region.max.y - region.min.y + 1) * (region.max.z - region.min.z + 1)
 end
