@@ -144,4 +144,42 @@ return function(t)
     t.eq(calls[1], "ow")
     t.ok(mon.find("layout done"), "result message")
   end)
+
+  t.test("a touched turtle is highlighted on the map", function()
+    local function at(x, y)
+      for i = #mon.writes, 1, -1 do
+        local w = mon.writes[i]
+        if w.y == y and x >= w.x and x < w.x + #w.text then return w.text:sub(x - w.x + 1, x - w.x + 1) end
+      end
+    end
+    local x, y = mon.find(" turtles ")
+    if x then
+      ui.touch(H, x, y)
+      ui.draw(H)
+    end
+    local t20 = H.reg.turtles[20]
+    -- Inside sector s1 of pit: column 1, row 0 of the map, which starts at x 1, y 4.
+    t20.pose = { x = 9, y = 2, z = 1 }
+    x, y = mon.find("t-20")
+    ui.touch(H, x, y)
+    ui.draw(H)
+    t.ok(mon.find("Map: region pit"), "map shows pit")
+    t.eq(at(2, 4), "0", "the cell of s1 shows the turtle")
+    t.eq(at(1, 4), "#", "other cells keep their class")
+    -- On a lane above the region the held unit shows where it goes.
+    t20.pose = { x = 9, y = 40, z = 1 }
+    t20.unit = "ow/pit/s2/b0"
+    ui.draw(H)
+    t.eq(at(1, 5), "0", "the cell of the held unit s2")
+    t.eq(at(2, 4), "#", "no highlight where it is not")
+    -- A turtle in another region switches the map to that region.
+    t20.unit = nil
+    t20.pose = { x = 20, y = 2, z = 1 }
+    ui.touch(H, 1, 2)
+    x, y = mon.find("t-20")
+    ui.touch(H, x, y)
+    ui.draw(H)
+    t.ok(mon.find("Map: region east"), "map switched to east")
+    t.eq(at(2, 4), "0", "the cell of east s1")
+  end)
 end

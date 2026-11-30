@@ -42,6 +42,7 @@ local function setup(mon)
   C.leased = c("yellow", colors.black)
   C.done = c("green", colors.black)
   C.failed = c("red", colors.black)
+  C.selected = c("white", colors.white)
   C.color = color
 end
 
@@ -246,6 +247,30 @@ local function turtleMarks(H, site, region)
   return marks
 end
 
+-- The pose shows where the turtle is now. A turtle on a lane is above no sector, so its held
+-- unit shows where it goes. Returns the region index and the sector index.
+local function turtleSector(H, site, t)
+  local p = t.pose
+  if p and p.x and (not p.dim or p.dim == site.dim) then
+    for ri, r in ipairs(site.regions) do
+      if p.x >= r.min.x and p.x <= r.max.x and p.z >= r.min.z and p.z <= r.max.z and p.y <= r.max.y then
+        for _, s in ipairs(r.sectors) do
+          if p.x >= s.x1 and p.x <= s.x2 and p.z >= s.z1 and p.z <= s.z2 then return ri, s.i end
+        end
+      end
+    end
+  end
+  if t.unit then
+    local us, ur, sec = plan.findUnit(H.plan, t.unit)
+    if us == site then
+      for ri, r in ipairs(site.regions) do
+        if r == ur then return ri, sec.i end
+      end
+    end
+  end
+  return nil
+end
+
 local function drawMap(H, site, x0, y0, mw, mh)
   local reg = site.regions[S.region]
   if not reg then
@@ -257,6 +282,14 @@ local function drawMap(H, site, x0, y0, mw, mh)
   mh = mh - 1
   local k = math.max(1, math.ceil(math.max(reg.cols / mw, reg.rows / mh)))
   local marks = turtleMarks(H, site, reg)
+  local sel = S.sel and H.reg.turtles[S.sel]
+  local selRegion, selSector
+  if sel and sel.site == site.name then selRegion, selSector = turtleSector(H, site, sel) end
+  local selX, selY
+  if selRegion == S.region then
+    selX = math.floor((selSector % reg.cols) / k)
+    selY = math.floor(math.floor(selSector / reg.cols) / k)
+  end
   for my = 0, math.min(mh, math.ceil(reg.rows / k)) - 1 do
     for mx = 0, math.min(mw, math.ceil(reg.cols / k)) - 1 do
       local worst, worstSector, mark
@@ -270,7 +303,12 @@ local function drawMap(H, site, x0, y0, mw, mh)
       end
       local ch = mark or CLASS_CHAR[worst]
       local fg = C.color and colors.black or C.fg
-      at(x0 + mx, y0 + my, ch, mark and (C.color and colors.white or C.fg) or fg, C.color and C[worst] or C.bg)
+      local bg = C.color and C[worst] or C.bg
+      if mx == selX and my == selY then
+        ch = tostring(sel.id):sub(-1)
+        fg, bg, mark = colors.black, C.selected, nil
+      end
+      at(x0 + mx, y0 + my, ch, mark and (C.color and colors.white or C.fg) or fg, bg)
       local picked = worstSector
       region(x0 + mx, y0 + my, x0 + mx, y0 + my, function() S.sector = { region = reg.name, i = picked.i } end)
     end
@@ -316,6 +354,11 @@ local function drawTurtles(H, site, x0, y0, tw, th)
     region(x0, y0 + 1 + i, x0 + tw - 1, y0 + 1 + i, function()
       S.sel = id
       S.moving = false
+      local ri = turtleSector(H, site, t)
+      if ri and ri ~= S.region then
+        S.region = ri
+        S.sector = nil
+      end
     end)
   end
   return pages
