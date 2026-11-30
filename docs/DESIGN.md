@@ -391,6 +391,8 @@ For a 1- or 2-layer bottom band, the turtle walks the top layer of the band and 
 
 Progress reports: every 16 cells the turtle sends `PROGRESS{unit, cursor, blocksMined, skipped}`. The hub renews the lease on each report and on each `HEARTBEAT` that names the held unit. A state change sends a `HEARTBEAT` at once. When the hub replies `REVOKE` to a `PROGRESS`, the turtle drops the unit and goes to `IDLE`.
 
+The hub sends a `REVOKE` only once, and it can get lost. A turtle that missed it digs on in a sector the hub can give to another turtle, so two turtles mine one sector. So when a `HEARTBEAT` names a unit that the turtle does not hold (the lease expired or went to another turtle, or a recheck, bedrock or layout made the unit stale), the hub sends `REVOKE` again. A turtle in `FAULT` is the exception: it does not move, and the `HELLO` after `RESUME` revokes the unit. A `REVOKE` for a unit other than the current one is ignored at the next safe point, so a heartbeat that crosses a `UNIT_DONE` does no harm.
+
 ### 6.3 What the turtle never digs
 
 Before every dig, the turtle calls `turtle.inspect*`. It does not dig blocks whose name matches:
@@ -575,7 +577,7 @@ Turtle to hub:
 | Type | Payload | Reply |
 | --- | --- | --- |
 | `HELLO` | status (see below), done (queued `UNIT_DONE` payloads) | `WELCOME` |
-| `HEARTBEAT` | status | none. Renews the unit lease and the dock lease |
+| `HEARTBEAT` | status | none. Renews the unit lease and the dock lease. `REVOKE` when the turtle names a unit it does not hold and is not in `FAULT` (6.2) |
 | `REQUEST_WORK` | pose | `ASSIGN` or `NO_WORK` |
 | `PROGRESS` | unit, cursor, blocksMined (since the last report), skipped? (cell indexes) | `ACK`, or `REVOKE` when the turtle no longer holds the unit |
 | `UNIT_DONE` | unit, stats {cells}, skipped (cell indexes), bedrock? (bedrock found in the last band, 6.4), blocksMined, pose | `ACK` with an optional `next` unit (an `ASSIGN` payload, 5.3) |

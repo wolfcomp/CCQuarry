@@ -595,7 +595,16 @@ function handlers.HEARTBEAT(id, msg, now)
     local site = H.site(t.site)
     if site then sched.dockRenew(site, id) end
   end
-  if msg.heldUnit then sched.renew(H.plan, msg.heldUnit, id) end
+  -- A REVOKE goes out once and can get lost. The turtle then digs on while the hub gives its
+  -- sector to another turtle, so each heartbeat sends the REVOKE again. A turtle in FAULT does
+  -- not move, and RESUME sends HELLO, which revokes the unit.
+  if msg.heldUnit and not sched.renew(H.plan, msg.heldUnit, id) and msg.state ~= "FAULT" then
+    if t.revoked ~= msg.heldUnit then
+      t.revoked = msg.heldUnit
+      log.warn("REVOKE %s to %d again: it is not the holder", msg.heldUnit, id)
+    end
+    send(id, H.ctx:msg("REVOKE", { unit = msg.heldUnit }))
+  end
   H.changed()
 end
 

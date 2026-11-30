@@ -200,6 +200,46 @@ cc.at(170, function() hub:type("quarry resume 23") end)
 cc.at(480, function() hub:type("quarry pause ow") end)
 cc.at(520, function() hub:type("quarry resume ow") end)
 
+-- A recheck while turtle 22 mines, and the REVOKE it sends to turtle 22 gets lost. Turtle 22 must
+-- not go on digging in a sector that the hub gives to another turtle. The REVOKE replies to its
+-- PROGRESS are lost for 30 s too, so only the heartbeat can stop it in that time.
+local lostRevoke
+-- The turtle can get the same unit back at once, so the log shows the REVOKE and the state does not.
+local function revokesIn22Log()
+  local n = 0
+  for _ in (t22.files["/ccquarry/turtle.log"] or ""):gmatch("W REVOKE " .. lostRevoke.unit:gsub("%p", "%%%0")) do n = n + 1 end
+  return n
+end
+local function watchRevoke()
+  if revokesIn22Log() > lostRevoke.seen then
+    lostRevoke.cleared = sim.time
+    return
+  end
+  if sim.time < lostRevoke.at + 120 then cc.at(sim.time + 1, watchRevoke) end
+end
+local function loseRevokeOf22()
+  local st = readTable(t22, "/ccquarry/state")
+  if not (st and st.state == "MINE" and st.unit and st.unit.site == "ow") then
+    if sim.time < 900 then cc.at(sim.time + 2, loseRevokeOf22) end
+    return
+  end
+  lostRevoke = { unit = st.unit.unit }
+  sim.dropRednet = function(from, to, msg)
+    if from ~= hub.id or to ~= t22.id or type(msg) ~= "table" or msg.t ~= "REVOKE" then return false end
+    if not lostRevoke.at then
+      lostRevoke.at = sim.time
+      lostRevoke.seen = revokesIn22Log()
+      print(("[%6.1f] lost the REVOKE of %s to turtle 22"):format(sim.time, tostring(msg.unit)))
+      cc.at(sim.time + 1, watchRevoke)
+      return true
+    end
+    if msg.re and sim.time < lostRevoke.at + 30 then return true end
+    return false
+  end
+  hub:type("quarry recheck ow pit")
+end
+cc.at(140, loseRevokeOf22)
+
 local function allMined(dim, min, max)
   for x = min.x, max.x do
     for y = min.y, max.y do
@@ -262,6 +302,13 @@ check(#sim.errors == 0, "no computer crashed")
 for _, e in ipairs(sim.errors) do print("  " .. e) end
 check(finished, "hub plan reports both sites done")
 check(rechecked, "a recheck mined the blocks that came back and finished the site again")
+check(lostRevoke and lostRevoke.at, "the REVOKE of a recheck to turtle 22 was lost")
+if lostRevoke and lostRevoke.at then
+  local again = (hub.files["/ccquarry/hub.log"] or ""):find("REVOKE " .. lostRevoke.unit .. " to 22 again", 1, true)
+  check(again ~= nil, "the hub sent the lost REVOKE again with a heartbeat")
+  check(lostRevoke.cleared and lostRevoke.cleared - lostRevoke.at <= 15,
+    ("turtle 22 got the REVOKE in %s s"):format(tostring(lostRevoke.cleared and lostRevoke.cleared - lostRevoke.at)))
+end
 -- Bedrock at y 0 ends the last band (y 0 to 2) in every sector, so only the band above is mined.
 local ok, where = allMined(OW, { x = OW_MIN.x, y = 3, z = OW_MIN.z }, OW_MAX)
 check(ok, "overworld region mined above the bedrock band" .. (where and (": " .. where) or ""))

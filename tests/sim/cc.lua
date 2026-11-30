@@ -372,6 +372,8 @@ local function makeEnv(c)
     isOpen = function() return c.rednetOpen end,
     send = function(id, msg, protocol)
       local o = sim.computers[id]
+      -- A test can lose a message on purpose; rednet.send reports success for a lost message too.
+      if sim.dropRednet and sim.dropRednet(c.id, id, msg) then return true end
       if o and o.alive and o.rednetOpen and c.rednetOpen then
         queue(o, table.pack("rednet_message", c.id, deepcopy(msg), protocol))
         return true
