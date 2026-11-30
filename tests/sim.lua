@@ -1,0 +1,299 @@
+-- End-to-end run of a hub, anchors, a viewer and four turtles in the CC emulator: two sites in
+-- two dimensions, ender chest service, one dock-only turtle, a turtle reboot and a hub reboot.
+-- Run from the repository root: lua tests/sim.lua [-v]
+
+package.path = "tests/?.lua;src/?.lua;" .. package.path
+
+local cc = require("sim.cc")
+local sim = cc.sim
+sim.verbose = arg and arg[1] == "-v"
+
+local OW, END = "minecraft:overworld", "minecraft:the_end"
+local KEY = "sim-key"
+local failures = 0
+
+local function check(ok, what)
+  if ok then
+    print("ok   " .. what)
+  else
+    failures = failures + 1
+    print("FAIL " .. what)
+  end
+end
+
+local function file(v) return cc.serialize(v) end
+
+local function readTable(c, path)
+  local body = c.files[path]
+  if not body then return nil end
+  return load("return " .. body, "=t", "t", {})()
+end
+
+-- World ----------------------------------------------------------------------------------------
+
+local OW_MIN, OW_MAX = { x = 0, y = 0, z = 0 }, { x = 15, y = 5, z = 15 }
+local END_MIN, END_MAX = { x = 100, y = 47, z = 100 }, { x = 115, y = 52, z = 115 }
+local PROTECTED = { x = 10, y = 3, z = 10 }
+
+for x = -10, 30 do
+  for z = -10, 30 do
+    cc.setBlock(OW, { x = x, y = 6, z = z }, { name = "minecraft:grass_block" })
+    for y = 0, 5 do
+      local name = "minecraft:stone"
+      if y == 0 and (x + z) % 7 == 0 then
+        name = "minecraft:bedrock"
+      elseif (x * 3 + z + y) % 23 == 0 then
+        name = "minecraft:gravel"
+      elseif y == 4 and (x + z) % 11 == 0 then
+        name = "minecraft:coal_ore"
+      end
+      cc.setBlock(OW, { x = x, y = y, z = z }, { name = name })
+    end
+  end
+end
+cc.setBlock(OW, PROTECTED, { name = "minecraft:chest", inv = {} })
+for x = END_MIN.x, END_MAX.x do
+  for z = END_MIN.z, END_MAX.z do
+    for y = END_MIN.y, END_MAX.y do cc.setBlock(END, { x = x, y = y, z = z }, { name = "minecraft:end_stone" }) end
+  end
+end
+
+-- Dock: output chest below the dock cell, fuel chest in front (facing +X).
+local DOCK = { x = 20, y = 8, z = 4, facing = 3 }
+cc.setBlock(OW, { x = 20, y = 7, z = 4 }, { name = "minecraft:chest", inv = {} })
+local dockFuel = {}
+for _ = 1, 10 do dockFuel[#dockFuel + 1] = { name = "minecraft:coal", count = 64 } end
+cc.setBlock(OW, { x = 21, y = 8, z = 4 }, { name = "minecraft:chest", inv = dockFuel })
+
+sim.storage.output = { items = {}, full = false }
+sim.storage.fuel = { items = {}, full = false }
+for _ = 1, 20 do sim.storage.fuel.items[#sim.storage.fuel.items + 1] = { name = "minecraft:coal_block", count = 64 } end
+
+-- Computers ------------------------------------------------------------------------------------
+
+local monitor = {
+  lines = {},
+  setTextScale = function() end,
+  getSize = function() return 79, 26 end,
+  setCursorPos = function() end,
+  write = function() end,
+  setTextColor = function() end,
+  setBackgroundColor = function() end,
+  clear = function() end,
+  isColor = function() return true end,
+}
+
+local hub = cc.computer({
+  id = 1,
+  label = "hub",
+  dim = OW,
+  pos = { x = 0, y = 50, z = -20 },
+  program = "src/hub/main.lua",
+  monitor = monitor,
+  files = {
+    ["/ccquarry/hub.cfg"] = file({
+      name = "main",
+      key = KEY,
+      operatorKey = "op",
+      leaseTimeout = 600,
+      -- Small inventories in effect, so in-place unloading runs often.
+      minFreeSlots = 12,
+      sites = {
+        {
+          name = "ow",
+          dim = OW,
+          docks = { DOCK },
+          regions = { { name = "pit", min = OW_MIN, max = OW_MAX, priority = 1 } },
+        },
+        {
+          name = "end-1",
+          dim = END,
+          regions = { { name = "outer", min = END_MIN, max = END_MAX, priority = 1 } },
+        },
+      },
+    }),
+  },
+})
+
+local function anchor(id, dim, site, p)
+  return cc.computer({
+    id = id,
+    dim = dim,
+    pos = p,
+    program = "src/anchor/main.lua",
+    files = { ["/ccquarry/anchor.cfg"] = file({ name = "main", key = KEY, site = site, pos = p, probeChannel = 6470 }) },
+  })
+end
+anchor(10, OW, "ow", { x = -5, y = 40, z = -5 })
+anchor(11, OW, "ow", { x = 20, y = 41, z = -5 })
+anchor(12, OW, "ow", { x = -5, y = 42, z = 20 })
+anchor(13, OW, "ow", { x = 20, y = 43, z = 20 })
+anchor(14, END, "end-1", { x = 95, y = 60, z = 95 })
+anchor(15, END, "end-1", { x = 112, y = 61, z = 95 })
+anchor(16, END, "end-1", { x = 95, y = 62, z = 112 })
+anchor(17, END, "end-1", { x = 112, y = 63, z = 112 })
+
+local function turtle(id, dim, p, fuel, chests)
+  local inv = {}
+  if chests then
+    inv[15] = { name = "enderstorage:ender_chest", count = 1, freq = "output", unique = true }
+    inv[16] = { name = "enderstorage:ender_chest", count = 1, freq = "fuel", unique = true }
+  end
+  return cc.computer({
+    id = id,
+    label = "t-" .. id,
+    dim = dim,
+    program = "src/turtle/main.lua",
+    files = { ["/ccquarry/turtle.cfg"] = file({ name = "main", key = KEY, probeChannel = 6470 }) },
+    turtle = { pos = p, facing = (id % 4), fuel = fuel, fuelLimit = 20000, inv = inv },
+  })
+end
+local t20 = turtle(20, OW, { x = 2, y = 12, z = 2 }, 400, true)
+local t21 = turtle(21, OW, { x = 13, y = 12, z = 13 }, 3000, true)
+local t22 = turtle(22, OW, { x = 8, y = 12, z = 8 }, 3000, false)
+local t23 = turtle(23, END, { x = 101, y = 60, z = 101 }, 1000, true)
+
+cc.computer({
+  id = 30,
+  dim = OW,
+  pos = { x = 0, y = 50, z = -25 },
+  program = "src/viewer/main.lua",
+  files = { ["/ccquarry/viewer.cfg"] = file({ name = "main", key = KEY }) },
+})
+
+-- Script ---------------------------------------------------------------------------------------
+
+cc.at(20, function() hub:type("quarry status") end)
+cc.at(40, function() hub:type("quarry chunks ow") end)
+cc.at(60, function()
+  print(("[%6.1f] forced restart of turtle 20 at %d %d %d"):format(sim.time, t20.turtle.pos.x, t20.turtle.pos.y, t20.turtle.pos.z))
+  t20:restart()
+end)
+cc.at(100, function() hub:type("quarry move 21 end-1") end)
+-- The operator breaks turtle 21 at its pickup point and places it in the End.
+local movedAt
+cc.at(250, function()
+  local st = readTable(t21, "/ccquarry/state")
+  print(("[%6.1f] turtle 21 is %s at %d %d %d"):format(sim.time, tostring(st and st.state), t21.turtle.pos.x,
+    t21.turtle.pos.y, t21.turtle.pos.z))
+  movedAt = st and st.state
+  t21.dim = END
+  t21.turtle.pos = { x = 104, y = 60, z = 104 }
+  t21:restart()
+end)
+cc.at(320, function()
+  print(("[%6.1f] forced restart of the hub"):format(sim.time))
+  hub:restart()
+end)
+cc.at(400, function() hub:type("quarry pause ow") end)
+cc.at(460, function() hub:type("quarry resume ow") end)
+
+local function allMined(dim, min, max)
+  for x = min.x, max.x do
+    for y = min.y, max.y do
+      for z = min.z, max.z do
+        local b = cc.getBlock(dim, { x = x, y = y, z = z })
+        if b and b.name ~= "minecraft:bedrock" and not (dim == OW and x == PROTECTED.x and y == PROTECTED.y and z == PROTECTED.z) then
+          return false, ("%s at %d %d %d"):format(b.name, x, y, z)
+        end
+      end
+    end
+  end
+  return true
+end
+
+local function hubPlan()
+  local st = readTable(hub, "/ccquarry/hub.state")
+  return st and st.plan
+end
+
+local function siteDone(p, name)
+  for _, s in ipairs(p.sites) do
+    if s.name == name then
+      for _, r in ipairs(s.regions) do
+        local nb = math.ceil((r.max.y - r.min.y + 1) / 3)
+        for _, sec in ipairs(r.sectors) do
+          if sec.d < nb then return false end
+        end
+      end
+      return true
+    end
+  end
+  return false
+end
+
+local finished = cc.run(4000, function()
+  local p = hubPlan()
+  return p and siteDone(p, "ow") and siteDone(p, "end-1")
+end, 10)
+-- Let the turtles reach the park layer.
+cc.run(sim.time + 120)
+
+print(("simulated %.0f s"):format(sim.time))
+check(#sim.errors == 0, "no computer crashed")
+for _, e in ipairs(sim.errors) do print("  " .. e) end
+check(finished, "hub plan reports both sites done")
+local ok, where = allMined(OW, OW_MIN, OW_MAX)
+check(ok, "overworld region mined" .. (where and (": " .. where) or ""))
+ok, where = allMined(END, END_MIN, END_MAX)
+check(ok, "end region mined" .. (where and (": " .. where) or ""))
+
+local stored = 0
+for _, it in ipairs(sim.storage.output.items) do stored = stored + it.count end
+check(stored > 0, ("items reached the output frequency (%d)"):format(stored))
+local docked = 0
+for _, it in ipairs(cc.getBlock(OW, { x = 20, y = 7, z = 4 }).inv) do docked = docked + it.count end
+check(docked > 0, ("dock-only turtle unloaded at the dock (%d)"):format(docked))
+check(sim.lost == 0, ("no items lost to a full inventory (%d)"):format(sim.lost))
+
+local p = hubPlan()
+local skipped = 0
+for _, s in ipairs(p and p.sites or {}) do
+  for _, r in ipairs(s.regions) do
+    for _, sec in ipairs(r.sectors) do skipped = skipped + (sec.sk or 0) end
+  end
+end
+check(skipped > 0, ("bedrock and the protected chest were reported as skipped cells (%d)"):format(skipped))
+check(cc.getBlock(OW, PROTECTED) ~= nil, "protected chest still there")
+
+for _, t in ipairs({ t20, t21, t22, t23 }) do
+  local st = readTable(t, "/ccquarry/state")
+  print(("  turtle %d: state %s, site %s, fuel %d, moves %d, dug %d, at %d %d %d"):format(t.id, tostring(st and st.state),
+    tostring(st and st.site), t.turtle.fuel, t.turtle.moves or 0, t.turtle.dug or 0, t.turtle.pos.x, t.turtle.pos.y,
+    t.turtle.pos.z))
+  check(st and st.state == "PARK", "turtle " .. t.id .. " parked at the end")
+  check(t.turtle.inv[15] or t.id == 22, "turtle " .. t.id .. " still holds its ender chests")
+end
+local st23 = readTable(t23, "/ccquarry/state")
+check(st23 and st23.site == "end-1", "the End turtle was given the End site")
+check(movedAt == "PICKUP", "turtle 21 waited in PICKUP for the operator")
+local st21 = readTable(t21, "/ccquarry/state")
+check(st21 and st21.site == "end-1", "turtle 21 joined end-1 after the move")
+check(t21.turtle.pos.x >= END_MIN.x, "turtle 21 worked in the End")
+
+for _, c in ipairs({ hub, t20, t21, t22, t23 }) do
+  for path, body in pairs(c.files) do
+    if path:match("%.log$") then
+      for line in body:gmatch("[^\n]+") do
+        if line:match("^%S+ E ") then
+          failures = failures + 1
+          print(("FAIL #%d logged an error: %s"):format(c.id, line))
+        end
+      end
+    end
+  end
+end
+
+if failures > 0 then
+  print(failures .. " check(s) failed")
+  for _, c in ipairs({ hub, t20, t21, t22, t23 }) do
+    print("--- last output of #" .. c.id)
+    for i = math.max(1, #c.out - 25), #c.out do print("  " .. c.out[i]) end
+  end
+  print("--- hub.log")
+  local lines = {}
+  for line in (hub.files["/ccquarry/hub.log"] or ""):gmatch("[^\n]+") do lines[#lines + 1] = line end
+  for i = math.max(1, #lines - 60), #lines do print("  " .. lines[i]) end
+  os.exit(1)
+end
+print("all checks passed")
