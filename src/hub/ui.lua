@@ -272,6 +272,7 @@ local function turtleRow(t)
   if t.fuel and t.fuelLimit and t.fuelLimit > 0 then fuel = ("%d%%"):format(math.floor(t.fuel * 100 / t.fuelLimit)) end
   local inv = t.freeSlots and ("%d/14"):format(14 - t.freeSlots) or "--"
   local state = t.state or "?"
+  if state == "IDLE" and t.noWork then state = t.noWork end
   if t.liveness ~= "OK" then state = t.liveness end
   if t.fault then state = t.fault.code end
   return fit(t.id, 4) .. fit(t.label or "", 7) .. fit(state, 10) .. fit(fuel, 6) .. inv, t

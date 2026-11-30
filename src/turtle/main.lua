@@ -334,12 +334,17 @@ function states.IDLE()
   local reply = net.request("REQUEST_WORK", { pose = S.pose })
   if not reply then return "IDLE" end
   if reply.t == "ASSIGN" then
+    T.lastNoWork = nil
     S.unit = unitFrom(reply)
     T.save()
     log.info("ASSIGN %s cursor %d", S.unit.unit, S.unit.cursor)
     return "WORK"
   end
   if reply.t == "NO_WORK" then
+    if reply.reason ~= T.lastNoWork then
+      T.lastNoWork = reply.reason
+      log.info("no work: %s, asking again in %d s", tostring(reply.reason), reply.retryIn or 15)
+    end
     if reply.reason == "unregistered" then
       net.welcomed = false
       net.hello()

@@ -216,8 +216,12 @@ local function workFor(t, req)
   if payload then
     t.unit = payload.unit
     t.cursor = payload.cursor
+    t.noWork = nil
     log.info("ASSIGN %s to %d", payload.unit, t.id)
     H.save()
+  elseif reason ~= t.noWork then
+    t.noWork = reason
+    log.info("NO_WORK %s to %d", tostring(reason), t.id)
   end
   return payload, reason
 end

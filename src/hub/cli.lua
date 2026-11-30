@@ -132,6 +132,17 @@ function commands.chunks(H, args)
     dims.shortName(site.dim), site.chunkBudget or 0))
 end
 
+local NO_WORK_HELP = {
+  outside_claims = "the route from the turtle leaves the chunks of quarry chunks; put it over the region",
+  code_mismatch = "the turtle runs other code than the hub and must update first",
+  paused = "quarry resume clears it",
+  site_suspended = "no anchor or turtle of the site was heard for 30 s",
+  dim_unverified = "no anchor in its dimension answered",
+  all_leased = "every free sector is taken or waits for the band above",
+  site_finished = "nothing is left to mine",
+  no_site_in_dimension = "add a site in this dimension",
+}
+
 usage.status = "status [site]"
 function commands.status(H, args)
   local only = args[1]
@@ -163,6 +174,9 @@ function commands.status(H, args)
     local behind = H.cv and t.cv ~= H.cv and (" code " .. (t.cv and t.cv:sub(1, 7) or "?")) or ""
     add(("  #%d %s %s/%s site %s fuel %s unit %s%s%s"):format(t.id, t.label or "", t.state or "?", t.liveness,
       tostring(t.site), tostring(t.fuel), tostring(t.unit or "-"), t.fault and (" FAULT " .. t.fault.code) or "", behind))
+    if not t.unit and t.noWork then
+      add(("     no work: %s%s"):format(t.noWork, NO_WORK_HELP[t.noWork] and (" (" .. NO_WORK_HELP[t.noWork] .. ")") or ""))
+    end
   end
   if not only then
     for _, a in pairs(H.sites.anchors) do
