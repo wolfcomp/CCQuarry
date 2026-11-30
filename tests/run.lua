@@ -34,7 +34,7 @@ function t.test(name, fn)
   end
 end
 
-local suites = { "test_geom", "test_dims", "test_proto", "test_plan", "test_scheduler", "test_sites", "test_registry" }
+local suites = { "test_geom", "test_dims", "test_proto", "test_plan", "test_scheduler", "test_sites", "test_registry", "test_ui" }
 for _, name in ipairs(suites) do
   t.current = name
   local suite = require(name)

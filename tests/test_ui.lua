@@ -1,0 +1,100 @@
+-- The monitor UI against a recording monitor, with the few CC globals it needs stubbed.
+colors = colors or setmetatable({}, { __index = function() return 1 end })
+os.epoch = os.epoch or function() return 1700000000000 end
+
+local ui = require("hub.ui")
+local plan = require("hub.plan")
+local sites = require("hub.sites")
+local registry = require("hub.registry")
+local dims = require("common.dims")
+
+local function monitor()
+  local m = { writes = {}, x = 1, y = 1 }
+  function m.setTextScale() end
+  function m.getSize() return 79, 26 end
+  function m.setCursorPos(x, y) m.x, m.y = x, y end
+  function m.write(text)
+    m.writes[#m.writes + 1] = { x = m.x, y = m.y, text = text }
+    m.x = m.x + #text
+  end
+  function m.setTextColor() end
+  function m.setBackgroundColor() end
+  function m.clear() m.writes = {} end
+  function m.isColor() return true end
+  function m.find(needle)
+    for _, w in ipairs(m.writes) do
+      local i = w.text:find(needle, 1, true)
+      if i then return w.x + i - 1, w.y end
+    end
+    return nil
+  end
+  return m
+end
+
+local function hub()
+  local p = plan.new("main", { x = 8, z = 8 })
+  plan.addSite(p, "ow", "minecraft:overworld")
+  plan.addRegion(p, "ow", { x = 0, y = 0, z = 0 }, { x = 15, y = 5, z = 15 }, "pit", 1, dims.merge(nil))
+  local st = sites.new()
+  local now = os.epoch("utc") / 1000
+  for i, pos in ipairs({ { -5, 40, -5 }, { 20, 71, -5 }, { -5, 72, 20 }, { 20, 43, 20 } }) do
+    sites.anchorHello(st, 9 + i, plan.site(p, "ow"), { pos = { x = pos[1], y = pos[2], z = pos[3] } }, now)
+  end
+  local reg = registry.new()
+  local t = registry.hello(reg, 20, { label = "t-20", state = "MINE", fuel = 900, fuelLimit = 20000, freeSlots = 10 }, now)
+  t.site = "ow"
+  return {
+    plan = p,
+    sites = st,
+    reg = reg,
+    rates = {},
+    hints = {},
+    alerts = {},
+    actions = {},
+    monitor = monitor(),
+  }
+end
+
+return function(t)
+  local H = hub()
+  local mon = H.monitor
+
+  t.test("the overview lists the site and opens its page", function()
+    ui.draw(H)
+    local _, y = mon.find("overworld")
+    t.ok(y, "site row drawn")
+    ui.touch(H, 1, y)
+    ui.draw(H)
+    t.ok(mon.find("Turtles"), "turtle panel on the site page")
+    t.ok(mon.find("t-20"), "turtle row")
+  end)
+
+  t.test("the anchors panel shows each anchor position", function()
+    local x, y = mon.find(" anchors ")
+    t.ok(x, "anchors button")
+    ui.touch(H, x, y)
+    ui.draw(H)
+    t.ok(mon.find("Anchors"), "anchor panel header")
+    for _, needle in ipairs({ "10   -5      40    -5", "11   20      71    -5", "12   -5      72    20", "13   20      43    20" }) do
+      t.ok(mon.find(needle), "row " .. needle)
+    end
+    t.ok(mon.find("4 anchors, y 40..72"), "height range summary")
+    t.no(mon.find("t-20"), "turtle rows are hidden")
+  end)
+
+  t.test("the turtles button switches back", function()
+    local x, y = mon.find(" turtles ")
+    t.ok(x, "turtles button")
+    ui.touch(H, x, y)
+    ui.draw(H)
+    t.ok(mon.find("t-20"), "turtle rows again")
+  end)
+
+  t.test("a site with too few anchors says so", function()
+    H.sites.anchors[13] = nil
+    local x, y = mon.find(" anchors ")
+    ui.touch(H, x, y)
+    ui.draw(H)
+    t.ok(mon.find("Need 4 or more anchors (3)"), "warning")
+  end)
+end

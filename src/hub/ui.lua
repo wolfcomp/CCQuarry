@@ -7,7 +7,16 @@ local dims = require("common.dims")
 
 local ui = {}
 
-local S = { page = "overview", region = 1, tpage = 1, sel = nil, sector = nil, moving = false, scaled = false }
+local S = {
+  page = "overview",
+  panel = "turtles",
+  region = 1,
+  tpage = 1,
+  sel = nil,
+  sector = nil,
+  moving = false,
+  scaled = false,
+}
 local buttons = {}
 
 local C = {}
@@ -278,8 +287,17 @@ local function turtleRow(t)
   return fit(t.id, 4) .. fit(t.label or "", 7) .. fit(state, 10) .. fit(fuel, 6) .. inv, t
 end
 
+-- The right panel of a site page shows either the turtles or the anchors of the site.
+local function panelHeader(x0, y0, tw, title, other)
+  at(x0, y0, fit(title, tw), C.head)
+  button(x0 + tw - #other - 2, y0, other, function()
+    S.panel = S.panel == "anchors" and "turtles" or "anchors"
+    S.tpage = 1
+  end)
+end
+
 local function drawTurtles(H, site, x0, y0, tw, th)
-  at(x0, y0, fit("Turtles", tw), C.head)
+  panelHeader(x0, y0, tw, "Turtles", "anchors")
   at(x0, y0 + 1, fit(fit("ID", 4) .. fit("Label", 7) .. fit("State", 10) .. fit("Fuel", 6) .. "Inv", tw), C.dim)
   local list = registry.list(H.reg, site.name)
   local per = math.max(1, th - 2)
@@ -299,6 +317,55 @@ local function drawTurtles(H, site, x0, y0, tw, th)
       S.moving = false
     end)
   end
+  return pages
+end
+
+local function age(seconds)
+  if not seconds then return "--" end
+  seconds = math.max(0, math.floor(seconds))
+  if seconds < 60 then return seconds .. "s" end
+  if seconds < 3600 then return math.floor(seconds / 60) .. "m" end
+  return math.floor(seconds / 3600) .. "h"
+end
+
+-- Positions are the ones each anchor sends in its GPS replies, so a typo shows up here.
+local function drawAnchors(H, site, x0, y0, tw, th)
+  panelHeader(x0, y0, tw, "Anchors", "turtles")
+  at(x0, y0 + 1, fit(fit("ID", 5) .. fit("X", 8) .. fit("Y", 6) .. fit("Z", 8) .. "Seen", tw), C.dim)
+  local list = sites.anchorsOf(H.sites, site.name)
+  local now = os.epoch("utc") / 1000
+  local per = math.max(1, th - 3)
+  local pages = math.max(1, math.ceil(#list / per))
+  if S.tpage > pages then S.tpage = pages end
+  for i = 1, per do
+    local a = list[(S.tpage - 1) * per + i]
+    if not a then break end
+    local p = a.pos or {}
+    local seen = a.lastSeen and now - a.lastSeen
+    local fg = C.fg
+    if not seen or seen > 30 then
+      fg = C.bad
+    elseif H.cv and a.cv ~= H.cv then
+      fg = C.warn
+    end
+    local text = fit(a.id, 5) .. fit(p.x or "?", 8) .. fit(p.y or "?", 6) .. fit(p.z or "?", 8) .. age(seen)
+    at(x0, y0 + 1 + i, fit(text, tw), fg)
+  end
+  local summary, fg
+  if #list < 4 then
+    summary, fg = ("Need 4 or more anchors (%d)"):format(#list), C.bad
+  else
+    local lo, hi
+    for _, a in ipairs(list) do
+      local y = a.pos and a.pos.y
+      if y then
+        lo = math.min(lo or y, y)
+        hi = math.max(hi or y, y)
+      end
+    end
+    summary, fg = ("%d anchors, y %s..%s"):format(#list, tostring(lo), tostring(hi)), C.dim
+  end
+  at(x0, y0 + th - 1, fit(summary, tw), fg)
   return pages
 end
 
@@ -339,7 +406,8 @@ local function drawSite(H)
   local bodyTop, bodyBottom = 3, Hh - 3
   for y = bodyTop, bodyBottom do at(split, y, "|", C.dim) end
   drawMap(H, site, 1, bodyTop, split - 2, bodyBottom - bodyTop + 1)
-  local pages = drawTurtles(H, site, split + 2, bodyTop, W - split - 1, bodyBottom - bodyTop + 1)
+  local drawPanel = S.panel == "anchors" and drawAnchors or drawTurtles
+  local pages = drawPanel(H, site, split + 2, bodyTop, W - split - 1, bodyBottom - bodyTop + 1)
   line(Hh - 2)
   local info = S.sector and sectorDetail(H, site) or H.ui.message
   if not info then
