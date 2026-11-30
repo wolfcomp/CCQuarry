@@ -15,6 +15,7 @@ local S = {
   sel = nil,
   sector = nil,
   moving = false,
+  recheck = false,
   scaled = false,
 }
 local buttons = {}
@@ -400,6 +401,7 @@ local function drawSite(H)
     S.page = "overview"
     S.sel = nil
     S.sector = nil
+    S.recheck = false
   end)
   line(2)
   local split = math.floor(W / 2)
@@ -415,8 +417,19 @@ local function drawSite(H)
     info = lanes and ("Lanes y %d..%d, park %d, %d docks"):format(lanes.L0, lanes.L3, lanes.park, #site.docks)
       or "No regions yet"
   end
-  at(1, Hh - 1, fit(info, W), S.sector and C.fg or C.dim)
-  if not selectedTurtleRow(H, Hh) then
+  local reg = site.regions[S.region]
+  at(1, Hh - 1, fit(info, reg and W - 10 or W), S.sector and C.fg or C.dim)
+  if reg then button(W - 8, Hh - 1, "RECHECK", function() S.recheck = true end) end
+  if S.recheck and reg then
+    -- A recheck walks every band of the region again, so one stray touch must not start it.
+    local x = 1
+    at(x, Hh, fit(("Recheck %s, all bands?"):format(reg.name), 24), C.warn)
+    x = button(x + 25, Hh, "YES", function()
+      H.ui.message = select(2, H.actions.recheck(site.name, reg.name))
+      S.recheck = false
+    end)
+    button(x, Hh, "x", function() S.recheck = false end)
+  elseif not selectedTurtleRow(H, Hh) then
     local name = site.name
     local x = button(1, Hh, "PAUSE SITE", function() H.ui.message = select(2, H.actions.pause(name)) end)
     x = button(x, Hh, "RESUME", function() H.ui.message = select(2, H.actions.resume(name)) end)
@@ -424,10 +437,12 @@ local function drawSite(H)
     x = button(x, Hh, "<", function()
       S.region = (S.region - 2) % math.max(1, #site.regions) + 1
       S.sector = nil
+      S.recheck = false
     end)
     x = button(x, Hh, ">", function()
       S.region = S.region % math.max(1, #site.regions) + 1
       S.sector = nil
+      S.recheck = false
     end)
     x = button(x, Hh, "pg-", function() S.tpage = math.max(1, S.tpage - 1) end)
     button(x, Hh, "pg+", function() S.tpage = math.min(pages, S.tpage + 1) end)

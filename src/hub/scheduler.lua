@@ -218,6 +218,19 @@ function sched.retry(p, id)
   return true
 end
 
+-- All bands of the region are PENDING again. Empty cells cost one move and no dig, so a turtle
+-- only digs where blocks are left. region.bedrock stays, because the last band ends again at
+-- the same bedrock. Returns the leases this takes from turtles.
+function sched.recheck(site, region)
+  local revoked = {}
+  for _, s in ipairs(region.sectors) do
+    if s.h then revoked[#revoked + 1] = { turtle = s.h, unit = plan.currentUnitId(site, region, s) } end
+    s.d, s.c, s.h, s.u, s.f, s.sk = 0, 0, nil, 0, nil, 0
+  end
+  site.finished = false
+  return revoked
+end
+
 -- Returns "held" when the turtle may keep mining its unit, "revoked" when it must drop it.
 function sched.reconcile(p, turtleId, heldUnit, cursor)
   if heldUnit then

@@ -435,6 +435,29 @@ function H.actions.forget(id)
   return true, "forgot turtle " .. id .. " and released its leases"
 end
 
+function H.actions.recheck(siteName, regionName)
+  local site = H.site(siteName)
+  if not site then return false, "no site " .. tostring(siteName) end
+  local regions = site.regions
+  if regionName then
+    local r = plan.region(site, regionName)
+    if not r then return false, "no region " .. regionName .. " in " .. site.name end
+    regions = { r }
+  end
+  local revoked = 0
+  for _, r in ipairs(regions) do
+    for _, e in ipairs(sched.recheck(site, r)) do
+      send(e.turtle, H.ctx:msg("REVOKE", { unit = e.unit }))
+      local t = H.reg.turtles[e.turtle]
+      if t and t.unit == e.unit then t.unit = nil end
+      revoked = revoked + 1
+    end
+  end
+  log.info("recheck of %s%s: %d leases revoked", site.name, regionName and ("/" .. regionName) or "", revoked)
+  H.planChanged()
+  return true, ("recheck %s%s: every band is walked again"):format(site.name, regionName and ("/" .. regionName) or "")
+end
+
 function H.actions.retry(unitId)
   local ok, err = sched.retry(H.plan, unitId)
   if not ok then return false, err end

@@ -238,6 +238,22 @@ local finished = cc.run(4000, function()
   local p = hubPlan()
   return p and siteDone(p, "ow") and siteDone(p, "end-1")
 end, 10)
+
+-- Blocks that come back into a mined pit (from a player, for example) are found by a recheck.
+local REFILL = { { x = 5, y = 4, z = 5 }, { x = 12, y = 3, z = 9 }, { x = 1, y = 5, z = 14 } }
+local rechecked = false
+if finished then
+  for _, b in ipairs(REFILL) do cc.setBlock(OW, b, { name = "minecraft:stone" }) end
+  hub:type("quarry recheck ow pit")
+  rechecked = cc.run(sim.time + 2000, function()
+    local p = hubPlan()
+    if not (p and siteDone(p, "ow")) then return false end
+    for _, b in ipairs(REFILL) do
+      if cc.getBlock(OW, b) then return false end
+    end
+    return true
+  end, 10)
+end
 -- Let the turtles reach the park layer.
 cc.run(sim.time + 120)
 
@@ -245,6 +261,7 @@ print(("simulated %.0f s"):format(sim.time))
 check(#sim.errors == 0, "no computer crashed")
 for _, e in ipairs(sim.errors) do print("  " .. e) end
 check(finished, "hub plan reports both sites done")
+check(rechecked, "a recheck mined the blocks that came back and finished the site again")
 -- Bedrock at y 0 ends the last band (y 0 to 2) in every sector, so only the band above is mined.
 local ok, where = allMined(OW, { x = OW_MIN.x, y = 3, z = OW_MIN.z }, OW_MAX)
 check(ok, "overworld region mined above the bedrock band" .. (where and (": " .. where) or ""))

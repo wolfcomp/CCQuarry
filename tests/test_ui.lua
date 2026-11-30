@@ -97,4 +97,24 @@ return function(t)
     ui.draw(H)
     t.ok(mon.find("Need 4 or more anchors (3)"), "warning")
   end)
+
+  t.test("recheck asks before it resets the region", function()
+    local calls = {}
+    H.actions.recheck = function(site, region)
+      calls[#calls + 1] = site .. "/" .. region
+      return true, "recheck started"
+    end
+    local x, y = mon.find(" RECHECK ")
+    t.ok(x, "recheck button")
+    ui.touch(H, x, y)
+    ui.draw(H)
+    t.eq(#calls, 0, "no recheck before the confirm")
+    t.ok(mon.find("Recheck pit, all bands?"), "confirm row")
+    x, y = mon.find(" YES ")
+    ui.touch(H, x, y)
+    ui.draw(H)
+    t.eq(calls[1], "ow/pit")
+    t.ok(mon.find("recheck started"), "result message")
+    t.no(mon.find(" YES "), "confirm row closed")
+  end)
 end

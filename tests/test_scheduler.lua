@@ -184,6 +184,25 @@ return function(t)
     t.eq(s.d, 1)
   end)
 
+  t.test("recheck makes every band of the region PENDING again", function()
+    local p, site = world()
+    local r = plan.region(site, "a")
+    for _, s in ipairs(r.sectors) do s.d, s.sk = plan.bandCount(r), 2 end
+    local s1 = r.sectors[2]
+    s1.d, s1.c, s1.h = 1, 30, 7
+    site.finished = true
+    local revoked = sched.recheck(site, r)
+    t.eq(#revoked, 1)
+    t.eq(revoked[1].turtle, 7)
+    t.eq(revoked[1].unit, "ow/a/s1/b1")
+    for _, s in ipairs(r.sectors) do
+      t.ok(s.d == 0 and s.c == 0 and s.h == nil and s.sk == 0, "sector " .. s.i .. " reset")
+    end
+    t.no(site.finished, "site open again")
+    t.eq(sched.progress(p, "ow/a/s1/b1", 7, 40), "revoked", "the old holder is told to stop")
+    t.eq(sched.request(p, site, turtle(1), LIVE).unit, "ow/a/s0/b0")
+  end)
+
   t.test("failed units wait for the operator", function()
     local p, site = world()
     local a = sched.request(p, site, turtle(1), LIVE)

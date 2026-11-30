@@ -808,7 +808,7 @@ Map: region outer-1 (1/2)              | Turtles                     [anchors]
 #####2##:::                            | 1   t-01   SERVICE   18%   14/14
 ....!......                            | 7   t-07   PICKUP    90%   0/14
 -------------------------------------------------------------------------------
-Lanes y 72..75, park 76, 1 docks
+Lanes y 72..75, park 76, 1 docks                                     [RECHECK]
 [PAUSE SITE] [RESUME] [RECALL SITE] [<] [>] [pg-] [pg+]
 ```
 
@@ -825,6 +825,8 @@ Map cells (advanced monitor colour, and a character for monochrome):
 The last digit of a turtle id marks the sector of the turtle's held unit. With more sectors than map cells, one map cell shows a square of several sectors and takes the "worst" class (failed, then leased, started, not started, done).
 
 Touch a sector to see its current band, status, cursor, holder and skipped count on the info line. `[<]` and `[>]` change the region. `[pg-]` and `[pg+]` page the right panel.
+
+`[RECHECK]` rechecks the region on the map. The bottom line first asks `Recheck <region>, all bands?` with `[YES]` and `[x]`, because a stray touch must not start it. A recheck is the same as `quarry recheck <site> <region>` (11.4).
 
 The right panel shows the turtles of the site, or its anchors after a touch on `[anchors]`. The turtle State column shows the fault code, else `STALE` or `LOST`, else the `NO_WORK` reason for an idle turtle, else the turtle state. Faulted and `LOST` rows are red, `STALE` rows are yellow. The anchor panel shows id, position (as the anchor sends it in GPS replies, so a typo shows up), and the time since it was last heard. An anchor not heard for 30 s is red, and an anchor on another commit is yellow. Its last line warns `Need 4 or more anchors` when the site has fewer than 4, else it shows the anchor count and their y range.
 
@@ -860,6 +862,7 @@ Scale: on the first draw the UI picks the largest text scale of 2, 1.5, 1 and 0.
 | `quarry move <id> <site>` | Start the dimension move flow (4.5) |
 | `quarry hints` | Show rebalance hints |
 | `quarry retry <unit>` | FAILED to PENDING |
+| `quarry recheck <site> [region]` | Make every band of the region (or of all regions of the site) PENDING again, with cursor 0 and skipped count 0, and open a finished site again. Holders of a lease in those regions get `REVOKE`. Turtles walk every band again: an empty cell costs one move and no dig, so they dig only blocks that are left or came back. A region with `bedrock` (6.4) keeps it, so the last band ends at the bedrock again. Site progress starts again from 0% |
 | `quarry forget <id>` | Remove a dead turtle, release its unit and dock leases now, and drop its queued commands |
 | `quarry update [--ref <commit>]` | Update the hub from git, restart, then push the same commit to every turtle, anchor and viewer (12.4). Hub terminal only |
 | `quarry abort [site]` | Recall and mark the site (or the quarry) finished |
