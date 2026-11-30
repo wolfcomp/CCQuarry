@@ -97,6 +97,12 @@ function commands.region(H, args)
   ok(("Region %s: %d..%d, %d..%d, %d..%d, %d sectors x %d bands"):format(region.name, region.min.x, region.max.x,
     region.min.y, region.max.y, region.min.z, region.max.z, #region.sectors, plan.bandCount(region)))
   if info.clamped then say(colors.yellow, "The y range was clamped to the dimension limits.") end
+  for _, pair in ipairs(plan.overlaps(site)) do
+    if pair[2] == region then
+      say(colors.yellow, ("Region %s overlaps %s. quarry layout %s cuts the overlap out of %s."):format(region.name,
+        pair[1].name, site.name, region.name))
+    end
+  end
   print(("Travel lanes at y %d..%d, park %d"):format(info.travelBase, info.travelBase + 3, info.travelBase + 4))
   local _, n = chunkReport(H, site)
   print(("Site %s needs %d force-loaded chunks (quarry chunks %s lists them)"):format(site.name, n, site.name))
@@ -208,6 +214,11 @@ usage.recheck = "recheck <site> [region]"
 function commands.recheck(H, args)
   if not args[1] then return fail("Usage: quarry " .. usage.recheck) end
   report(H.actions.recheck(args[1], args[2]))
+end
+usage.layout = "layout <site>"
+function commands.layout(H, args)
+  if not args[1] then return fail("Usage: quarry " .. usage.layout) end
+  report(H.actions.layout(args[1]))
 end
 usage.forget = "forget <id>"
 commands.forget = action("forget")

@@ -117,4 +117,31 @@ return function(t)
     t.ok(mon.find("recheck started"), "result message")
     t.no(mon.find(" YES "), "confirm row closed")
   end)
+
+  t.test("layout warns about an overlap and asks before it cuts", function()
+    local calls = {}
+    H.actions.layout = function(site)
+      calls[#calls + 1] = site
+      return true, "layout done"
+    end
+    t.no(mon.find(" LAYOUT "), "no layout button with one region")
+    plan.addRegion(H.plan, "ow", { x = 8, y = 0, z = 0 }, { x = 23, y = 5, z = 15 }, "east", 1, dims.merge(nil))
+    ui.touch(H, 1, 2)
+    ui.draw(H)
+    t.ok(mon.find("Regions pit and east overlap: touch LAYOUT"), "overlap warning")
+    local x, y
+    for _, w in ipairs(mon.writes) do
+      if w.text == " LAYOUT " then x, y = w.x, w.y end
+    end
+    t.ok(x, "layout button")
+    ui.touch(H, x, y)
+    ui.draw(H)
+    t.eq(#calls, 0, "no layout before the confirm")
+    t.ok(mon.find("Cut region overlaps?"), "confirm row")
+    x, y = mon.find(" YES ")
+    ui.touch(H, x, y)
+    ui.draw(H)
+    t.eq(calls[1], "ow")
+    t.ok(mon.find("layout done"), "result message")
+  end)
 end

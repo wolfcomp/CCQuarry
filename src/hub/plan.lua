@@ -208,6 +208,113 @@ function plan.removeRegion(p, siteName, name)
   return false, "no region " .. tostring(name)
 end
 
+local function boxesOverlap(a, b)
+  return a.min.x <= b.max.x and b.min.x <= a.max.x and a.min.y <= b.max.y and b.min.y <= a.max.y
+    and a.min.z <= b.max.z and b.min.z <= a.max.z
+end
+
+-- X and Z cuts come first, so the full-height pieces are as large as possible. A piece cut on Y
+-- sits under or over the other region, and nothing makes that region go first.
+local function subtractBox(a, b)
+  if not boxesOverlap(a, b) then return { a } end
+  local out = {}
+  local lo, hi = geom.copy(a.min), geom.copy(a.max)
+  for _, axis in ipairs({ "x", "z", "y" }) do
+    if lo[axis] < b.min[axis] then
+      local top = geom.copy(hi)
+      top[axis] = b.min[axis] - 1
+      out[#out + 1] = { min = geom.copy(lo), max = top }
+      lo[axis] = b.min[axis]
+    end
+    if hi[axis] > b.max[axis] then
+      local bottom = geom.copy(lo)
+      bottom[axis] = b.max[axis] + 1
+      out[#out + 1] = { min = bottom, max = geom.copy(hi) }
+      hi[axis] = b.max[axis]
+    end
+  end
+  return out
+end
+
+-- Returns the pairs { a, b } of regions in the site that share blocks.
+function plan.overlaps(site)
+  local out = {}
+  for i, a in ipairs(site.regions) do
+    for j = i + 1, #site.regions do
+      local b = site.regions[j]
+      if boxesOverlap(a, b) then out[#out + 1] = { a, b } end
+    end
+  end
+  return out
+end
+
+-- Bands count from the region top, so a piece with the same top keeps the bands that are done
+-- in all old sectors under its new sector.
+local function carryProgress(old, piece)
+  if piece.max.y ~= old.max.y then return end
+  local bands = plan.bandCount(piece)
+  for _, s in ipairs(piece.sectors) do
+    local d
+    for _, o in ipairs(old.sectors) do
+      if o.x1 <= s.x2 and s.x1 <= o.x2 and o.z1 <= s.z2 and s.z1 <= o.z2 then
+        d = math.min(d or o.d, o.d)
+      end
+    end
+    s.d = math.min(d or 0, bands)
+  end
+end
+
+-- The first region in the list keeps the shared blocks and each later region is cut into
+-- cuboid pieces around them. Pieces get new names, so unit ids of the old region become stale
+-- and a turtle that still holds one is revoked. Returns the changes ({ from, into = names })
+-- and the leases this takes from turtles.
+function plan.separateRegions(p, siteName)
+  local site = plan.site(p, siteName)
+  if not site then return nil, "no site " .. tostring(siteName) end
+  local taken = {}
+  for _, r in ipairs(site.regions) do taken[r.name] = true end
+  local kept, changes, revoked = {}, {}, {}
+  for _, r in ipairs(site.regions) do
+    local pieces = { r }
+    for _, k in ipairs(kept) do
+      local cut = {}
+      for _, box in ipairs(pieces) do
+        for _, part in ipairs(subtractBox(box, k)) do cut[#cut + 1] = part end
+      end
+      pieces = cut
+    end
+    if #pieces == 1 and pieces[1] == r then
+      kept[#kept + 1] = r
+    else
+      for _, s in ipairs(r.sectors) do
+        if s.h then revoked[#revoked + 1] = { turtle = s.h, unit = plan.currentUnitId(site, r, s) } end
+      end
+      local names = {}
+      for _, box in ipairs(pieces) do
+        local n = 1
+        while taken[r.name .. "." .. n] do n = n + 1 end
+        local name = r.name .. "." .. n
+        taken[name] = true
+        local piece = {
+          name = name,
+          min = box.min,
+          max = box.max,
+          priority = r.priority,
+          bedrock = r.bedrock and box.min.y == r.min.y or nil,
+        }
+        plan.buildSectors(piece, p.sector.x, p.sector.z)
+        carryProgress(r, piece)
+        kept[#kept + 1] = piece
+        names[#names + 1] = name
+      end
+      changes[#changes + 1] = { from = r.name, into = names }
+    end
+  end
+  site.regions = kept
+  if #changes > 0 then site.finished = plan.siteComplete(site) end
+  return changes, revoked
+end
+
 function plan.addDock(p, siteName, pos, facing)
   local site = plan.site(p, siteName)
   if not site then return nil, "no site " .. tostring(siteName) end

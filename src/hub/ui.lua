@@ -15,7 +15,7 @@ local S = {
   sel = nil,
   sector = nil,
   moving = false,
-  recheck = false,
+  confirm = nil,
   scaled = false,
 }
 local buttons = {}
@@ -401,7 +401,7 @@ local function drawSite(H)
     S.page = "overview"
     S.sel = nil
     S.sector = nil
-    S.recheck = false
+    S.confirm = nil
   end)
   line(2)
   local split = math.floor(W / 2)
@@ -412,23 +412,43 @@ local function drawSite(H)
   local pages = drawPanel(H, site, split + 2, bodyTop, W - split - 1, bodyBottom - bodyTop + 1)
   line(Hh - 2)
   local info = S.sector and sectorDetail(H, site) or H.ui.message
+  local infoColor = S.sector and C.fg or C.dim
   if not info then
+    local overlap = plan.overlaps(site)[1]
     local lanes = plan.lanes(site)
-    info = lanes and ("Lanes y %d..%d, park %d, %d docks"):format(lanes.L0, lanes.L3, lanes.park, #site.docks)
-      or "No regions yet"
+    if overlap then
+      info, infoColor = ("Regions %s and %s overlap: touch LAYOUT"):format(overlap[1].name, overlap[2].name), C.bad
+    else
+      info = lanes and ("Lanes y %d..%d, park %d, %d docks"):format(lanes.L0, lanes.L3, lanes.park, #site.docks)
+        or "No regions yet"
+    end
   end
   local reg = site.regions[S.region]
-  at(1, Hh - 1, fit(info, reg and W - 10 or W), S.sector and C.fg or C.dim)
-  if reg then button(W - 8, Hh - 1, "RECHECK", function() S.recheck = true end) end
-  if S.recheck and reg then
-    -- A recheck walks every band of the region again, so one stray touch must not start it.
+  local multi = #site.regions > 1
+  at(1, Hh - 1, fit(info, multi and W - 19 or (reg and W - 10 or W)), infoColor)
+  if multi then button(W - 17, Hh - 1, "LAYOUT", function() S.confirm = "layout" end) end
+  if reg then button(W - 8, Hh - 1, "RECHECK", function() S.confirm = "recheck" end) end
+  if S.confirm and reg then
+    -- Both actions reset work and take leases from turtles, so one stray touch must not start them.
+    local prompt, act
+    if S.confirm == "layout" then
+      prompt = "Cut region overlaps?"
+      act = function()
+        S.region = 1
+        S.sector = nil
+        return H.actions.layout(site.name)
+      end
+    else
+      prompt = ("Recheck %s, all bands?"):format(reg.name)
+      act = function() return H.actions.recheck(site.name, reg.name) end
+    end
     local x = 1
-    at(x, Hh, fit(("Recheck %s, all bands?"):format(reg.name), 24), C.warn)
+    at(x, Hh, fit(prompt, 24), C.warn)
     x = button(x + 25, Hh, "YES", function()
-      H.ui.message = select(2, H.actions.recheck(site.name, reg.name))
-      S.recheck = false
+      H.ui.message = select(2, act())
+      S.confirm = nil
     end)
-    button(x, Hh, "x", function() S.recheck = false end)
+    button(x, Hh, "x", function() S.confirm = nil end)
   elseif not selectedTurtleRow(H, Hh) then
     local name = site.name
     local x = button(1, Hh, "PAUSE SITE", function() H.ui.message = select(2, H.actions.pause(name)) end)
@@ -437,12 +457,12 @@ local function drawSite(H)
     x = button(x, Hh, "<", function()
       S.region = (S.region - 2) % math.max(1, #site.regions) + 1
       S.sector = nil
-      S.recheck = false
+      S.confirm = nil
     end)
     x = button(x, Hh, ">", function()
       S.region = S.region % math.max(1, #site.regions) + 1
       S.sector = nil
-      S.recheck = false
+      S.confirm = nil
     end)
     x = button(x, Hh, "pg-", function() S.tpage = math.max(1, S.tpage - 1) end)
     button(x, Hh, "pg+", function() S.tpage = math.min(pages, S.tpage + 1) end)

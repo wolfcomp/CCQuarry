@@ -171,6 +171,100 @@ return function(t)
     t.eq(plan.setChunkBudget(p, "nope", 10), nil, "unknown site")
   end)
 
+  t.test("a later region is cut around the first one it overlaps", function()
+    local p = pit()
+    local site = plan.site(p, "ow")
+    local a = assert(plan.addRegion(p, "ow", { x = 0, y = 0, z = 0 }, { x = 15, y = 5, z = 15 }, "a", 1, LIMITS))
+    assert(plan.addRegion(p, "ow", { x = 8, y = 0, z = 0 }, { x = 23, y = 5, z = 15 }, "b", 2, LIMITS))
+    t.eq(#plan.overlaps(site), 1)
+    local changes = plan.separateRegions(p, "ow")
+    t.eq(#changes, 1)
+    t.eq(changes[1].from, "b")
+    t.eq(changes[1].into[1], "b.1")
+    t.ok(site.regions[1] == a, "the first region is kept as it is")
+    local b1 = plan.region(site, "b.1")
+    t.eq(b1.min.x, 16)
+    t.eq(b1.max.x, 23)
+    t.eq(b1.priority, 2)
+    t.eq(plan.region(site, "b"), nil, "old name is gone")
+    t.eq(#plan.overlaps(site), 0)
+  end)
+
+  t.test("separated regions cover every block once", function()
+    local p = pit()
+    local site = plan.site(p, "ow")
+    local boxes = {
+      { { x = 0, y = 0, z = 0 }, { x = 9, y = 9, z = 9 } },
+      { { x = 5, y = -4, z = 3 }, { x = 14, y = 4, z = 6 } },
+      { { x = 2, y = 2, z = 2 }, { x = 4, y = 4, z = 4 } },
+      { { x = -3, y = 7, z = 8 }, { x = 12, y = 12, z = 12 } },
+    }
+    local union = {}
+    for i, b in ipairs(boxes) do
+      assert(plan.addRegion(p, "ow", b[1], b[2], "r" .. i, 1, LIMITS))
+      for x = b[1].x, b[2].x do
+        for y = b[1].y, b[2].y do
+          for z = b[1].z, b[2].z do union[x .. "," .. y .. "," .. z] = true end
+        end
+      end
+    end
+    local changes = plan.separateRegions(p, "ow")
+    t.eq(#plan.overlaps(site), 0)
+    local seen, n = {}, 0
+    for _, r in ipairs(site.regions) do
+      for x = r.min.x, r.max.x do
+        for y = r.min.y, r.max.y do
+          for z = r.min.z, r.max.z do
+            local k = x .. "," .. y .. "," .. z
+            t.ok(union[k] and not seen[k], "block " .. k .. " once")
+            seen[k] = true
+            n = n + 1
+          end
+        end
+      end
+    end
+    local want = 0
+    for _ in pairs(union) do want = want + 1 end
+    t.eq(n, want)
+    local removed
+    for _, c in ipairs(changes) do
+      if c.from == "r3" then removed = #c.into == 0 end
+    end
+    t.ok(removed, "a region inside another one is removed")
+  end)
+
+  t.test("a cut keeps done bands and takes the leases of the old region", function()
+    local p = pit()
+    local site = plan.site(p, "ow")
+    assert(plan.addRegion(p, "ow", { x = 0, y = 0, z = 0 }, { x = 7, y = 8, z = 7 }, "a", 1, LIMITS))
+    local b = assert(plan.addRegion(p, "ow", { x = 0, y = 0, z = 0 }, { x = 23, y = 8, z = 7 }, "b", 1, LIMITS))
+    b.sectors[2].d = 2
+    b.sectors[3].d = 1
+    b.sectors[3].h = 7
+    b.bedrock = true
+    local changes, revoked = plan.separateRegions(p, "ow")
+    t.eq(#changes, 1)
+    t.eq(#revoked, 1)
+    t.eq(revoked[1].turtle, 7)
+    t.eq(revoked[1].unit, "ow/b/s2/b1")
+    local b1 = plan.region(site, "b.1")
+    t.eq(b1.min.x, 8)
+    t.eq(b1.sectors[1].d, 2)
+    t.eq(b1.sectors[2].d, 1)
+    t.eq(b1.sectors[2].h, nil, "no lease on the new sector")
+    t.ok(b1.bedrock, "same floor keeps bedrock")
+    t.eq(plan.findUnit(p, "ow/b/s2/b1"), nil, "old unit id is stale")
+  end)
+
+  t.test("regions with no overlap are not changed", function()
+    local p = pit()
+    local site = plan.site(p, "ow")
+    local a = assert(plan.addRegion(p, "ow", { x = 0, y = 0, z = 0 }, { x = 7, y = 5, z = 7 }, "a", 1, LIMITS))
+    local b = assert(plan.addRegion(p, "ow", { x = 8, y = 0, z = 0 }, { x = 15, y = 5, z = 7 }, "b", 1, LIMITS))
+    t.eq(#plan.separateRegions(p, "ow"), 0)
+    t.ok(site.regions[1] == a and site.regions[2] == b, "same regions")
+  end)
+
   t.test("docks need a valid facing", function()
     local p = pit()
     t.ok(plan.addDock(p, "ow", { x = 1, y = 2, z = 3 }, 2), "facing 2")

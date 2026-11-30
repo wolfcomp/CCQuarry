@@ -458,6 +458,25 @@ function H.actions.recheck(siteName, regionName)
   return true, ("recheck %s%s: every band is walked again"):format(site.name, regionName and ("/" .. regionName) or "")
 end
 
+function H.actions.layout(siteName)
+  local site = H.site(siteName)
+  if not site then return false, "no site " .. tostring(siteName) end
+  local changes, revoked = plan.separateRegions(H.plan, site.name)
+  if #changes == 0 then return true, "no regions of " .. site.name .. " overlap" end
+  for _, e in ipairs(revoked) do
+    send(e.turtle, H.ctx:msg("REVOKE", { unit = e.unit }))
+    local t = H.reg.turtles[e.turtle]
+    if t and t.unit == e.unit then t.unit = nil end
+  end
+  local parts = {}
+  for _, c in ipairs(changes) do
+    parts[#parts + 1] = c.from .. " -> " .. (#c.into > 0 and table.concat(c.into, ",") or "removed")
+  end
+  log.info("layout of %s: %s; %d leases revoked", site.name, table.concat(parts, "; "), #revoked)
+  H.planChanged()
+  return true, ("layout %s: %s"):format(site.name, table.concat(parts, "; "))
+end
+
 function H.actions.retry(unitId)
   local ok, err = sched.retry(H.plan, unitId)
   if not ok then return false, err end

@@ -243,6 +243,14 @@ The operator gives a site, two corners in world coordinates (inclusive), and an 
 
 `quarry region remove <site> <name>` removes a region. It is refused while a sector of the region has a lease.
 
+Regions of a site must not share blocks: two turtles in two overlapping sectors dig the same columns, and sector exclusivity (5.3) does not see it. `region add` accepts an overlap but warns about it, and the site page names it on the info line. `quarry layout <site>` (or `[LAYOUT]` on the site page) removes all overlaps of a site:
+
+- The regions are taken in list order. A region keeps every block that no earlier region has.
+- A region that shares blocks with an earlier region is cut into up to 6 cuboid pieces around it. X and Z cuts come first, so the pieces keep the full height where they can. A region that is fully inside earlier regions is removed.
+- The pieces get new names `<region>.1`, `<region>.2` and so on, with the priority of the old region. Unit ids of the old region become stale, so holders of its leases get `REVOKE`, and a `HELLO` that shows an old unit is revoked.
+- A piece with the same top as the old region keeps the bands that were DONE in all old sectors under each new sector. Cursors, FAILED flags and skipped counts start again. A piece with the old floor keeps `bedrock` (6.4).
+- Regions with no overlap do not change.
+
 ### 5.2 Work units
 
 Each region is divided in two dimensions:
@@ -808,7 +816,7 @@ Map: region outer-1 (1/2)              | Turtles                     [anchors]
 #####2##:::                            | 1   t-01   SERVICE   18%   14/14
 ....!......                            | 7   t-07   PICKUP    90%   0/14
 -------------------------------------------------------------------------------
-Lanes y 72..75, park 76, 1 docks                                     [RECHECK]
+Lanes y 72..75, park 76, 1 docks                            [LAYOUT] [RECHECK]
 [PAUSE SITE] [RESUME] [RECALL SITE] [<] [>] [pg-] [pg+]
 ```
 
@@ -827,6 +835,8 @@ The last digit of a turtle id marks the sector of the turtle's held unit. With m
 Touch a sector to see its current band, status, cursor, holder and skipped count on the info line. `[<]` and `[>]` change the region. `[pg-]` and `[pg+]` page the right panel.
 
 `[RECHECK]` rechecks the region on the map. The bottom line first asks `Recheck <region>, all bands?` with `[YES]` and `[x]`, because a stray touch must not start it. A recheck is the same as `quarry recheck <site> <region>` (11.4).
+
+`[LAYOUT]` shows when the site has 2 or more regions. It asks `Cut region overlaps?` with `[YES]` and `[x]` in the same way, then runs `quarry layout <site>` (5.1) and shows the first region on the map. When regions overlap, the info line shows `Regions <a> and <b> overlap: touch LAYOUT` in red in place of the lane altitudes.
 
 The right panel shows the turtles of the site, or its anchors after a touch on `[anchors]`. The turtle State column shows the fault code, else `STALE` or `LOST`, else the `NO_WORK` reason for an idle turtle, else the turtle state. Faulted and `LOST` rows are red, `STALE` rows are yellow. The anchor panel shows id, position (as the anchor sends it in GPS replies, so a typo shows up), and the time since it was last heard. An anchor not heard for 30 s is red, and an anchor on another commit is yellow. Its last line warns `Need 4 or more anchors` when the site has fewer than 4, else it shows the anchor count and their y range.
 
@@ -852,7 +862,8 @@ Scale: on the first draw the UI picks the largest text scale of 2, 1.5, 1 and 0.
 | `quarry new <name> [--force]` | Create an empty quarry plan. It also clears the site states, anchors and turtle registry, and hosts the new name. `--force` is needed when the plan has sites. Remotes must use the new quarry name |
 | `quarry site add <site> <dim> [travelBase] [chunkBudget]` | Add a site in a dimension. Give `nil` as `travelBase` for the default lanes. Warns when the dimension has no limits |
 | `quarry site budget <site> <chunks>` | Change the chunk budget of a site and print the chunks it needs |
-| `quarry region add <site> <x1> <y1> <z1> <x2> <y2> <z2> [name] [priority]` | Add a cuboid region; refuses if it breaks the dimension limits; prints the sectors, bands, lanes and chunk count (5.1) |
+| `quarry region add <site> <x1> <y1> <z1> <x2> <y2> <z2> [name] [priority]` | Add a cuboid region; refuses if it breaks the dimension limits; prints the sectors, bands, lanes and chunk count, and warns when the region overlaps an earlier one (5.1) |
+| `quarry layout <site>` | Cut each region of the site around the earlier regions it overlaps, so no block is in two regions (5.1). Holders of a lease in a cut region get `REVOKE` |
 | `quarry region remove <site> <name>` | Remove a region with no active lease |
 | `quarry dock add <site> <x> <y> <z> <facing>` | Add a dock (optional). `facing` is 0=+Z 1=-X 2=-Z 3=+X |
 | `quarry chunks <site>` | List the chunks to force-load with FTB Chunks (4.7) |
