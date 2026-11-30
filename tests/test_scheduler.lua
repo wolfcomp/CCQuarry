@@ -1,0 +1,229 @@
+local plan = require("hub.plan")
+local sched = require("hub.scheduler")
+local sites = require("hub.sites")
+local dims = require("common.dims")
+
+local LIMITS = dims.merge(nil)
+
+-- Two regions: "a" is 16x16 (4 sectors) with 2 bands, "b" is 8x8 with priority 2.
+local function world()
+  local p = plan.new("main", { x = 8, z = 8 })
+  plan.addSite(p, "ow", "minecraft:overworld")
+  plan.addRegion(p, "ow", { x = 0, y = 0, z = 0 }, { x = 15, y = 5, z = 15 }, "a", 1, LIMITS)
+  plan.addRegion(p, "ow", { x = 32, y = 0, z = 0 }, { x = 39, y = 5, z = 7 }, "b", 2, LIMITS)
+  return p, plan.site(p, "ow")
+end
+
+local function turtle(id, x, z)
+  return { id = id, dimVerified = true, pose = { x = x or 0, y = 20, z = z or 0 } }
+end
+
+local LIVE = { live = true }
+
+return function(t)
+  t.test("a turtle gets the nearest unit of the best priority", function()
+    local p, site = world()
+    local a = sched.request(p, site, turtle(1, 12, 12), LIVE)
+    t.eq(a.unit, "ow/a/s3/b0")
+    t.eq(a.cursor, 0)
+    t.eq(a.band.walkY, 4)
+  end)
+
+  t.test("at most one lease per sector", function()
+    local p, site = world()
+    local seen = {}
+    for id = 1, 4 do
+      local a = sched.request(p, site, turtle(id), LIVE)
+      t.ok(a, "unit for turtle " .. id)
+      local _, _, s = plan.parseUnitId(a.unit)
+      t.no(seen[s], "sector " .. s .. " given twice")
+      seen[s] = true
+    end
+    local _, reason = sched.request(p, site, turtle(5), LIVE)
+    t.ok(_ ~= nil, "lower priority region still has work")
+    local _, reason2 = sched.request(p, site, turtle(6), LIVE)
+    t.eq(reason2, "all_leased")
+  end)
+
+  t.test("bands open top-down and affinity keeps the sector", function()
+    local p, site = world()
+    local tt = turtle(1)
+    local a = sched.request(p, site, tt, LIVE)
+    t.eq(a.unit, "ow/a/s0/b0")
+    local other = sched.request(p, site, turtle(2), LIVE)
+    t.ok(other.unit ~= "ow/a/s0/b1", "band 1 is BLOCKED while band 0 runs")
+    local ok, s2, r2, sec = sched.done(p, a.unit, 1)
+    t.ok(ok, "done")
+    tt.lastSector = { site = "ow", region = r2.name, i = sec.i }
+    tt.pose = { x = 15, y = 0, z = 15 }
+    local nxt = sched.request(p, site, tt, LIVE)
+    t.eq(nxt.unit, "ow/a/s0/b1")
+  end)
+
+  t.test("a lost ASSIGN gets the same unit again", function()
+    local p, site = world()
+    local a1 = sched.request(p, site, turtle(1), LIVE)
+    local a2 = sched.request(p, site, turtle(1), LIVE)
+    t.eq(a2.unit, a1.unit)
+  end)
+
+  t.test("rules before the eligibility rules", function()
+    local p, site = world()
+    t.eq(select(2, sched.request(p, nil, turtle(1), LIVE)), "no_site_in_dimension")
+    local unverified = turtle(1)
+    unverified.dimVerified = false
+    t.eq(select(2, sched.request(p, site, unverified, LIVE)), "dim_unverified")
+    t.eq(select(2, sched.request(p, site, turtle(1), { live = true, gate = true })), "code_mismatch")
+    t.eq(select(2, sched.request(p, site, turtle(1), { live = false })), "site_suspended")
+    site.paused = true
+    t.eq(select(2, sched.request(p, site, turtle(1), LIVE)), "paused")
+  end)
+
+  t.test("progress renews the lease and keeps the cursor", function()
+    local p, site = world()
+    local a = sched.request(p, site, turtle(1), LIVE)
+    sched.tick(site, 500, 600)
+    t.eq(sched.progress(p, a.unit, 1, 41), "ok")
+    t.eq(#sched.tick(site, 500, 600), 0, "renewed lease survives")
+    t.eq(sched.progress(p, a.unit, 2, 50), "revoked", "not the holder")
+    local _, _, s = plan.findUnit(p, a.unit)
+    t.eq(s.c, 41)
+  end)
+
+  t.test("an expired lease goes back to PENDING with its cursor", function()
+    local p, site = world()
+    local a = sched.request(p, site, turtle(1), LIVE)
+    sched.progress(p, a.unit, 1, 20)
+    local expired = sched.tick(site, 601, 600)
+    t.eq(#expired, 1)
+    t.eq(expired[1].turtle, 1)
+    local _, r, s = plan.findUnit(p, a.unit)
+    t.eq(plan.unitStatus(r, s, 0), "PENDING")
+    t.eq(s.c, 20)
+    local b = sched.request(p, site, turtle(2), LIVE)
+    t.eq(b.unit, a.unit)
+    t.eq(b.cursor, 20)
+  end)
+
+  t.test("a suspended site keeps every lease", function()
+    local p, site = world()
+    local st = sites.new()
+    local now = 0
+    sites.heard(st, "ow", now)
+    sites.update(st, { "ow" }, now, 30)
+    local a = sched.request(p, site, turtle(1), LIVE)
+    -- One hour of wall time with the site unloaded: the lease clock only runs while LIVE.
+    for _ = 1, 3600 do
+      now = now + 1
+      sites.update(st, { "ow" }, now, 30)
+      if sites.isLive(st, "ow") then sched.tick(site, 1, 600) end
+    end
+    t.eq(sites.get(st, "ow").state, "SUSPENDED")
+    local _, _, s = plan.findUnit(p, a.unit)
+    t.eq(s.h, 1, "lease intact")
+  end)
+
+  t.test("reconcile on HELLO", function()
+    local p, site = world()
+    local a = sched.request(p, site, turtle(1), LIVE)
+    t.eq(sched.reconcile(p, 1, a.unit, 30), "held")
+    local _, _, s = plan.findUnit(p, a.unit)
+    t.eq(s.c, 30)
+    sched.tick(site, 601, 600)
+    sched.request(p, site, turtle(2), LIVE)
+    t.eq(sched.reconcile(p, 1, a.unit, 40), "revoked")
+    t.eq(s.h, 2, "the new holder keeps it")
+    t.eq(s.c, 30, "the old turtle's cursor is ignored")
+  end)
+
+  t.test("a turtle with no memory of its unit releases it", function()
+    local p, site = world()
+    local a = sched.request(p, site, turtle(1), LIVE)
+    t.eq(sched.reconcile(p, 1, nil, nil), nil)
+    local _, _, s = plan.findUnit(p, a.unit)
+    t.eq(s.h, nil)
+  end)
+
+  t.test("done from a non-holder or for an old band is refused", function()
+    local p, site = world()
+    local a = sched.request(p, site, turtle(1), LIVE)
+    t.no(sched.done(p, a.unit, 2), "other turtle")
+    t.ok(sched.done(p, a.unit, 1), "holder")
+    t.no(sched.done(p, a.unit, 1), "already done")
+  end)
+
+  t.test("failed units wait for the operator", function()
+    local p, site = world()
+    local a = sched.request(p, site, turtle(1), LIVE)
+    t.ok(sched.fail(p, a.unit, 1), "fail")
+    local _, r, s = plan.findUnit(p, a.unit)
+    t.eq(plan.unitStatus(r, s, 0), "FAILED")
+    for id = 2, 8 do
+      local b = sched.request(p, site, turtle(id), LIVE)
+      t.ok(not b or b.unit ~= a.unit, "failed unit not leased")
+    end
+    t.ok(sched.retry(p, a.unit), "retry")
+    t.eq(plan.unitStatus(r, s, 0), "PENDING")
+  end)
+
+  t.test("release keeps the cursor", function()
+    local p, site = world()
+    local a = sched.request(p, site, turtle(1), LIVE)
+    t.ok(sched.release(p, a.unit, 1, 17), "release")
+    local _, _, s = plan.findUnit(p, a.unit)
+    t.eq(s.h, nil)
+    t.eq(s.c, 17)
+  end)
+
+  t.test("site finishes when every sector is done", function()
+    local p, site = world()
+    for _, r in ipairs(site.regions) do
+      for _, s in ipairs(r.sectors) do s.d = plan.bandCount(r) end
+    end
+    t.eq(select(2, sched.request(p, site, turtle(1), LIVE)), "site_finished")
+    t.ok(site.finished, "flagged finished")
+  end)
+
+  t.test("units outside the claimed chunks are skipped", function()
+    local p, site = world()
+    local set = plan.chunkSet(site)
+    local _, reason = sched.request(p, site, turtle(1, 500, 500), { live = true, chunkSet = set })
+    t.eq(reason, "outside_claims")
+    local a = sched.request(p, site, turtle(2, 4, 4), { live = true, chunkSet = set })
+    t.ok(a, "inside the claims")
+  end)
+
+  t.test("dock queue", function()
+    local p, site = world()
+    plan.addDock(p, "ow", { x = 0, y = 10, z = -5 }, 0)
+    t.eq(sched.dockRequest(site, 1).dock, 1)
+    t.eq(sched.dockRequest(site, 1).dock, 1, "same turtle again")
+    t.eq(sched.dockRequest(site, 2).wait, 1)
+    t.eq(sched.dockRequest(site, 3).wait, 2)
+    t.ok(sched.dockRelease(site, 1, 1), "release")
+    t.eq(sched.dockRequest(site, 3).wait, 2, "queue order holds")
+    t.eq(sched.dockRequest(site, 2).dock, 1, "head of queue gets it")
+    t.eq(#sched.dockTick(site, 25, 120), 0)
+    t.eq(#site.dockQueue, 1)
+    t.eq(#sched.dockTick(site, 100, 120), 1, "silent dock lease expires")
+    t.eq(#site.dockQueue, 0, "a turtle that stops asking leaves the queue")
+  end)
+
+  t.test("no docks", function()
+    local p, site = world()
+    local res, err = sched.dockRequest(site, 1)
+    t.eq(res, nil)
+    t.eq(err, "no_docks")
+  end)
+
+  t.test("forget releases leases and docks", function()
+    local p, site = world()
+    plan.addDock(p, "ow", { x = 0, y = 10, z = -5 }, 0)
+    local a = sched.request(p, site, turtle(1), LIVE)
+    sched.dockRequest(site, 1)
+    sched.forget(p, 1)
+    local _, _, s = plan.findUnit(p, a.unit)
+    t.eq(s.h, nil)
+    t.eq(site.docks[1].holder, nil)
+  end)
+end
