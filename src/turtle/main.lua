@@ -554,6 +554,9 @@ local function boot()
   local resume = S.state
   if resume == "LOCATE" or resume == "REGISTER" or resume == nil then resume = S.resume end
   S.resume = resume
+  -- Only RESUME clears a fault, and an update or chunk reload reboots a faulted turtle. The
+  -- boot checks below write their own faults to S.fault, so keep the first fault here.
+  if resume == "FAULT" and S.fault and not S.heldFault then S.heldFault = S.fault end
   T.setState("LOCATE")
 
   local dim, pos = locateLoop()
@@ -608,15 +611,15 @@ local function boot()
   end
 
   T.enderChests = locate.enderChests(T)
-  if S.fault and (S.fault.code == "NO_ANCHOR" or S.fault.code == "NO_GPS" or S.fault.code == "NO_FUEL"
-    or S.fault.code == "STUCK") then
-    S.fault = nil
-  end
+  -- A fault outside the FAULT state is old: the retry faults report again when they occur again.
+  S.fault = S.heldFault
+  S.heldFault = nil
   T.ready = true
   T.setState("REGISTER")
   while not net.hello() do sleep(10) end
   log.info("registered: site %s, unit %s", tostring(S.site), S.unit and S.unit.unit or "-")
 
+  if S.fault then return "FAULT" end
   if resume == "PARK" or S.selfParked then return "PARK" end
   if resume == "PICKUP" then return "PICKUP" end
   if not S.site then return "PARK" end

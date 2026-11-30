@@ -756,7 +756,7 @@ If the dimension is `unverified` (no anchor answered), the turtle does not dig. 
 | `NO_FUEL_AT_DOCK` | Dock fuel chest empty | Stay at dock, report, retry every 30 s |
 | `UPDATE_FAILED` | The updater could not fetch or compile the commit the hub asked for | Keep running the current code, retry after the next reboot or the next hub commit (12.4). Turtles and anchors report it; viewers only log it |
 
-A turtle with no site does not raise a fault: it parks and asks again (4.5). `STUCK`, `NO_TOOL` and `NO_PERMISSION` in `MINE` are fatal for the unit: the hub marks it FAILED (5.4). `RESUME` clears a fault. The turtle then checks its ender chests again and sends `HELLO` before it digs, because the hub may have marked its unit FAILED.
+A turtle with no site does not raise a fault: it parks and asks again (4.5). `STUCK`, `NO_TOOL` and `NO_PERMISSION` in `MINE` are fatal for the unit: the hub marks it FAILED (5.4). `RESUME` clears a fault, and a reboot does not: a turtle in `FAULT` boots back into `FAULT`. After `RESUME`, the turtle checks its ender chests again and sends `HELLO` before it digs, because the hub may have marked its unit FAILED.
 
 `STORAGE_FULL` and `NO_FUEL_IN_STORAGE` usually hit every turtle at once, because all turtles share the frequencies. The monitor shows them as one quarry-wide alert with a turtle count (for example `STORAGE_FULL (12 turtles)`), not 32 separate faults. `LOST` turtles do not count.
 
