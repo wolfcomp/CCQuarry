@@ -203,6 +203,26 @@ return function(t)
     t.eq(sched.request(p, site, turtle(1), LIVE).unit, "ow/a/s0/b0")
   end)
 
+  t.test("after a recheck the region gives out sectors from its min corner", function()
+    local p, site = world()
+    local r = plan.region(site, "a")
+    for _, s in ipairs(r.sectors) do s.d = plan.bandCount(r) end
+    sched.recheck(site, r)
+    -- Turtles near the far corner still get the sectors in corner order, one each.
+    local want = { "ow/a/s0/b0", "ow/a/s1/b0", "ow/a/s2/b0", "ow/a/s3/b0" }
+    for id = 1, 4 do
+      t.eq(sched.request(p, site, turtle(id, 15, 15), LIVE).unit, want[id])
+    end
+    for id = 1, 4 do
+      local unit = want[id]
+      local ok, _, _, sec = sched.done(p, unit, id)
+      t.ok(ok, "done " .. unit)
+      sched.done(p, plan.unitId("ow", "a", sec.i, 1), nil)
+    end
+    t.no(r.sweep, "the sweep ends when the region is done again")
+    t.eq(sched.request(p, site, turtle(9, 12, 12), LIVE).unit, "ow/b/s0/b0")
+  end)
+
   t.test("failed units wait for the operator", function()
     local p, site = world()
     local a = sched.request(p, site, turtle(1), LIVE)

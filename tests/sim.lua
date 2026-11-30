@@ -240,6 +240,27 @@ local function loseRevokeOf22()
 end
 cc.at(140, loseRevokeOf22)
 
+-- Turtle 20 is pushed one cell along X on a lane, so its journal pose is wrong when it reaches
+-- its sector. The GPS check must find it before the turtle digs in the wrong place.
+local pushed
+local function push20()
+  local st = readTable(t20, "/ccquarry/state")
+  local p = t20.turtle.pos
+  local to = { x = p.x - 1, y = p.y, z = p.z }
+  local free = not cc.getBlock(OW, to)
+  for _, o in ipairs({ t21, t22, t24 }) do
+    if o.dim == OW and o.turtle.pos.x == to.x and o.turtle.pos.y == to.y and o.turtle.pos.z == to.z then free = false end
+  end
+  if st and st.state == "TRAVEL" and t20.dim == OW and p.y >= 8 and free then
+    pushed = { at = sim.time, from = { x = p.x, y = p.y, z = p.z } }
+    t20.turtle.pos = to
+    print(("[%6.1f] pushed turtle 20 from %d %d %d to %d %d %d"):format(sim.time, p.x, p.y, p.z, to.x, to.y, to.z))
+    return
+  end
+  if sim.time < 900 then cc.at(sim.time + 0.5, push20) end
+end
+cc.at(200, push20)
+
 local function allMined(dim, min, max)
   for x = min.x, max.x do
     for y = min.y, max.y do
@@ -302,6 +323,24 @@ check(#sim.errors == 0, "no computer crashed")
 for _, e in ipairs(sim.errors) do print("  " .. e) end
 check(finished, "hub plan reports both sites done")
 check(rechecked, "a recheck mined the blocks that came back and finished the site again")
+check(pushed ~= nil, "turtle 20 was pushed off its journal pose on a lane")
+check((t20.files["/ccquarry/turtle.log"] or ""):find("GPS wins", 1, true) ~= nil,
+  "turtle 20 found the push with GPS before it mined")
+local st20 = readTable(t20, "/ccquarry/state")
+local real = t20.turtle.pos
+check(st20 and st20.pose and st20.pose.x == real.x and st20.pose.y == real.y and st20.pose.z == real.z,
+  "turtle 20's journal pose matches its real position at the end")
+local ring = true
+for x = OW_MIN.x - 1, OW_MAX.x + 1 do
+  for z = OW_MIN.z - 1, OW_MAX.z + 1 do
+    if x < OW_MIN.x or x > OW_MAX.x or z < OW_MIN.z or z > OW_MAX.z then
+      for y = 1, OW_MAX.y do
+        if not cc.getBlock(OW, { x = x, y = y, z = z }) then ring = false end
+      end
+    end
+  end
+end
+check(ring, "no block next to the overworld region was dug")
 check(lostRevoke and lostRevoke.at, "the REVOKE of a recheck to turtle 22 was lost")
 if lostRevoke and lostRevoke.at then
   local again = (hub.files["/ccquarry/hub.log"] or ""):find("REVOKE " .. lostRevoke.unit .. " to 22 again", 1, true)

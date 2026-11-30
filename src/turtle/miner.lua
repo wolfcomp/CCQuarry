@@ -2,12 +2,14 @@
 
 local geom = require("common.geom")
 local log = require("common.log")
+local locate = require("turtle.locate")
 
 local miner = {}
 
 local T, nav, service
 
 miner.REPORT_EVERY = 16
+miner.POSITION_TRIES = 3
 
 local FATAL = { no_fuel = true, no_tool = true, no_permission = true, stuck = true }
 
@@ -80,6 +82,46 @@ local function addSkip(u, i)
   log.warn("%s: cell %d skipped", u.unit, i)
 end
 
+-- The journal pose drifts when a move is counted wrong, and in a large region the turtle then
+-- digs in the sector of another turtle. Two GPS fixes must agree before they replace the pose,
+-- because a bad fix must not move a turtle that is in the correct cell.
+local function checkPosition(u, where)
+  local fix = locate.gps()
+  if not fix then
+    log.warn("%s: no GPS fix %s, the journal pose stays", u.unit, where)
+    return true
+  end
+  local p = T.S.pose
+  if geom.samePos(p, fix) then return true end
+  local again = locate.gps()
+  if not (again and geom.samePos(fix, again)) then
+    log.warn("%s: GPS fixes %s do not agree, the journal pose stays", u.unit, where)
+    return true
+  end
+  log.warn("%s: journal pose %d %d %d %s, GPS %d %d %d: GPS wins", u.unit, p.x, p.y, p.z, where, fix.x, fix.y, fix.z)
+  p.x, p.y, p.z = fix.x, fix.y, fix.z
+  T.save()
+  return false
+end
+
+local function travelChecked(u, target, where)
+  for try = 1, miner.POSITION_TRIES do
+    local ok, why, detail = nav.travel(target, {
+      sector = T.currentSector(),
+      interrupt = function() return T.travelInterrupt(u) end,
+    })
+    if not ok then return false, why, detail end
+    if checkPosition(u, where) then return true end
+    if try == 2 then
+      -- A second miss after a fresh route points at a wrong facing, which turns every move.
+      T.S.pose.facing = nil
+      T.save()
+      if not locate.facing(T, nav) then return false, "stuck", "facing check failed after a GPS correction" end
+    end
+  end
+  return false, "stuck", "GPS and the journal pose still disagree " .. where
+end
+
 -- Returns "done", an interrupt reason ("revoked", "release", "recall", "move", "selfpark"),
 -- or "fault" with a fault code and message.
 function miner.run(u)
@@ -90,11 +132,14 @@ function miner.run(u)
     local entry = miner.cellPos(u, 0)
     local ok, code, msg = service.ensureTravelFuel(u, service.routeCost(S.pose, entry))
     if not ok then return "fault", code, msg end
+    local lanes = S.siteCfg and S.siteCfg.lanes
+    local inSector = lanes and geom.inRect(S.pose.x, S.pose.z, u.sector) and S.pose.y < lanes.T
     local why, detail
-    ok, why, detail = nav.travel(entry, {
-      sector = T.currentSector(),
-      interrupt = function() return T.travelInterrupt(u) end,
-    })
+    -- The check above the shaft comes before any dig into the region.
+    if lanes and not inSector then
+      ok, why, detail = travelChecked(u, { x = entry.x, y = lanes.T, z = entry.z }, "above the sector")
+    end
+    if ok then ok, why, detail = travelChecked(u, entry, "at the sector entry") end
     if not ok then
       if T.INTERRUPTS[why] then return why end
       return "fault", T.codeFor(why), detail or why

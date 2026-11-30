@@ -289,6 +289,7 @@ When a turtle asks for work, the hub applies these rules in order:
 9. **Claimed route.** A sector is a candidate only when the route from the turtle to the sector entry stays inside the chunk list of the site (4.7).
 10. **Region priority.** Otherwise, take units from the lowest priority number that has eligible units.
 11. **Nearest free sector.** Within that priority, pick the eligible unit whose entry cell is closest to the turtle (Manhattan distance), with ties broken by the shallowest band, then the region order and the sector index.
+12. **Corner sweep after a recheck.** A recheck (11.4) makes every sector PENDING at once, and rule 11 then scatters the turtles over the region. So a rechecked region is a sweep region until all its sectors are DONE again. Within a priority, sweep regions come first, and a sweep region gives out its sectors in sector index order, row by row from the min-X, min-Z corner, one sector per turtle. Sector affinity (rule 8) still holds, so each turtle takes its sector down band by band.
 
 When no unit is left, the reason is `outside_claims` if rule 9 removed a candidate, `site_finished` if every sector of the site is done, and `all_leased` otherwise.
 
@@ -384,6 +385,13 @@ cell index:  0  1  2  3
 ```
 
 Columns run along +X from the sector's min-X edge, and rows run along +Z from its min-Z edge. The turtle first travels to cell 0 (the shaft, 7.2) and then reaches the cell at its cursor.
+
+**Position check.** The journal pose is dead reckoning, so a move counted wrong puts the turtle one or more cells off, and in a large region it then digs in the sector of another turtle. So the turtle checks its pose with GPS where it thinks it is:
+
+1. A turtle that comes from outside its sector stops at the lane base `T` above the shaft and checks there, before it digs down into the region.
+2. It checks again at cell 0.
+
+Two GPS fixes must agree before they replace the pose, so one bad fix never moves a turtle that is in the correct cell. With no fix, or two fixes that disagree, the turtle logs a warning and keeps its journal pose. When GPS wins, the turtle logs both positions and travels again from the corrected pose. If the second try also misses, the facing is probably wrong (it turns every move), so the turtle runs the facing check (7.4) before the third try. After 3 misses it reports `STUCK` without digging into the sector.
 
 For each cell: dig forward until clear (up to 32 digs, with a short wait for falling gravel and sand), move, `digUp`, `digDown`, drop junk (6.5), then increment the cursor and save the state file. The cursor is the only progress state: `cursor -> (row, col)` is a pure function of the sector width, so resume is exact.
 
@@ -875,7 +883,7 @@ Scale: on the first draw the UI picks the largest text scale of 2, 1.5, 1 and 0.
 | `quarry move <id> <site>` | Start the dimension move flow (4.5) |
 | `quarry hints` | Show rebalance hints |
 | `quarry retry <unit>` | FAILED to PENDING |
-| `quarry recheck <site> [region]` | Make every band of the region (or of all regions of the site) PENDING again, with cursor 0 and skipped count 0, and open a finished site again. Holders of a lease in those regions get `REVOKE`. Turtles walk every band again: an empty cell costs one move and no dig, so they dig only blocks that are left or came back. A region with `bedrock` (6.4) keeps it, so the last band ends at the bedrock again. Site progress starts again from 0% |
+| `quarry recheck <site> [region]` | Make every band of the region (or of all regions of the site) PENDING again, with cursor 0 and skipped count 0, and open a finished site again. Holders of a lease in those regions get `REVOKE`. Turtles walk every band again: an empty cell costs one move and no dig, so they dig only blocks that are left or came back. A region with `bedrock` (6.4) keeps it, so the last band ends at the bedrock again. The region gives out its sectors from the min corner until it is done again (rule 12 in 5.3). Site progress starts again from 0% |
 | `quarry forget <id>` | Remove a dead turtle, release its unit and dock leases now, and drop its queued commands |
 | `quarry update [--ref <commit>]` | Update the hub from git, restart, then push the same commit to every turtle, anchor and viewer (12.4). Hub terminal only |
 | `quarry abort [site]` | Recall and mark the site (or the quarry) finished |

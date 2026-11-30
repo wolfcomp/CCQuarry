@@ -47,9 +47,12 @@ function sched.pick(site, turtle, chunkSet)
         if chunkSet and pos and not plan.routeInside(chunkSet, pos, entry) then
           outside = true
         else
+          -- After a recheck every sector is PENDING and nearest-first scatters the turtles, so a
+          -- swept region gives its sectors out row by row from the min corner.
           local key = {
             region.priority,
-            pos and geom.manhattan(pos, entry) or 0,
+            region.sweep and 0 or 1,
+            region.sweep and s.i or (pos and geom.manhattan(pos, entry) or 0),
             s.d,
             ri,
             s.i,
@@ -188,6 +191,13 @@ function sched.done(p, id, turtleId, skipped, bedrock)
       end
     end
   end
+  if region.sweep then
+    local open = false
+    for _, o in ipairs(region.sectors) do
+      if not plan.sectorDone(region, o) then open = true end
+    end
+    if not open then region.sweep = nil end
+  end
   return true, site, region, s, revoked
 end
 
@@ -227,6 +237,7 @@ function sched.recheck(site, region)
     if s.h then revoked[#revoked + 1] = { turtle = s.h, unit = plan.currentUnitId(site, region, s) } end
     s.d, s.c, s.h, s.u, s.f, s.sk = 0, 0, nil, 0, nil, 0
   end
+  region.sweep = true
   site.finished = false
   return revoked
 end
