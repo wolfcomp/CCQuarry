@@ -158,18 +158,37 @@ function sched.progress(p, id, turtleId, cursor, skipped)
   return "ok"
 end
 
--- A unit that went back to PENDING but was not taken yet is still correct work to finish.
-function sched.done(p, id, turtleId, skipped)
-  local site, region, s = current(p, id)
-  if not s then return false, "stale" end
-  if s.h ~= nil and s.h ~= turtleId then return false, "not_holder" end
-  if type(skipped) == "number" then s.sk = s.sk + skipped end
+local function advance(region, s)
   s.d = s.d + 1
+  if region.bedrock and s.d == plan.bandCount(region) - 1 then s.d = s.d + 1 end
   s.c = 0
   s.h = nil
   s.u = 0
   s.f = nil
-  return true, site, region, s
+end
+
+-- A unit that went back to PENDING but was not taken yet is still correct work to finish.
+-- bedrock from the last band ends that band in every sector of the region; the fifth return
+-- value lists the leases this takes from other turtles.
+function sched.done(p, id, turtleId, skipped, bedrock)
+  local site, region, s = current(p, id)
+  if not s then return false, "stale" end
+  if s.h ~= nil and s.h ~= turtleId then return false, "not_holder" end
+  if type(skipped) == "number" then s.sk = s.sk + skipped end
+  local last = plan.bandCount(region) - 1
+  local floor = bedrock and s.d == last
+  advance(region, s)
+  local revoked = {}
+  if floor then
+    region.bedrock = true
+    for _, o in ipairs(region.sectors) do
+      if o.d == last then
+        if o.h then revoked[#revoked + 1] = { turtle = o.h, unit = plan.unitId(site.name, region.name, o.i, o.d) } end
+        advance(region, o)
+      end
+    end
+  end
+  return true, site, region, s, revoked
 end
 
 function sched.release(p, id, turtleId, cursor)

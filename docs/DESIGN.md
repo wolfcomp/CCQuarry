@@ -142,7 +142,7 @@ The hub validates every region and its travel lanes against the limits of its di
 
 | Dimension | Floor (lowest y mined) | Ceiling (highest y used, lanes included) | Notes |
 | --- | --- | --- | --- |
-| `minecraft:overworld` | -64 | 319 | Bedrock at -64 to -60 is skipped (section 6.4) |
+| `minecraft:overworld` | -64 | 319 | Bedrock in the last band ends that band in the region (section 6.4) |
 | `minecraft:the_end` | 0 | 255 | Void below the islands. Empty cells cost moves only |
 | `allthemodium:mining` | -64 | 319 | Built in for the modpack's mining dimension |
 | Any other dimension | from config | from config | The hub refuses a region in a dimension with no limits in the config. `quarry site add` warns about it |
@@ -396,7 +396,9 @@ A protected block in a cell of the unit makes that cell skipped (6.4). A protect
 
 ### 6.4 Bedrock and unbreakable blocks
 
-If `dig` fails on a block that is not a turtle and not protected (bedrock, or a block from a mod that refuses to break), the turtle marks that cell as skipped and carries on. If the move into the next cell is impossible, the turtle tries the direct way, then over the top layer of the band (if the band digs up), then under its bottom layer (if the band digs down). If all three fail, it skips only that cell.
+If `dig` fails on a block that is not a turtle, not protected and not bedrock (for example a block from a mod that refuses to break), the turtle marks that cell as skipped and carries on. If the move into the next cell is impossible, the turtle tries the direct way, then over the top layer of the band (if the band digs up), then under its bottom layer (if the band digs down). If all three fail, it skips only that cell.
+
+The turtle finds `minecraft:bedrock` with `inspect` and does not try to dig it. Bedrock is never a skipped cell, because the operator cannot clear it. In a band above the last band of the region, the turtle goes on to the next cell. In the last band (the payload sets `band.last`), bedrock is the world floor: the turtle stops and sends `UNIT_DONE` with `bedrock = true`. The hub then sets `bedrock` on the region and marks the last band DONE in every sector of the region. A turtle that holds one of those units gets `REVOKE`. A sector that finishes its band above the last band later skips the last band. The ore between the bedrock blocks in that band stays in the ground.
 
 Skipped cell indexes go to the hub in the `skipped` list of the next `PROGRESS` or `UNIT_DONE`. The hub counts them per sector. The map shows a sector with skipped cells in red, and `quarry status` prints the count per region, so the operator knows the region is not fully clear.
 
@@ -568,7 +570,7 @@ Turtle to hub:
 | `HEARTBEAT` | status | none. Renews the unit lease and the dock lease |
 | `REQUEST_WORK` | pose | `ASSIGN` or `NO_WORK` |
 | `PROGRESS` | unit, cursor, blocksMined (since the last report), skipped? (cell indexes) | `ACK`, or `REVOKE` when the turtle no longer holds the unit |
-| `UNIT_DONE` | unit, stats {cells}, skipped (cell indexes), blocksMined, pose | `ACK` with an optional `next` unit (an `ASSIGN` payload, 5.3) |
+| `UNIT_DONE` | unit, stats {cells}, skipped (cell indexes), bedrock? (bedrock found in the last band, 6.4), blocksMined, pose | `ACK` with an optional `next` unit (an `ASSIGN` payload, 5.3) |
 | `RELEASE` | unit, cursor, reason (`operator`, `recall`, `move`, `moved`) | `ACK` |
 | `SERVICED` | kind (`unload` or `refuel`), items moved, fuelDrawn, fuel after | none (feeds metrics) |
 | `DOCK_REQUEST` | pose | `DOCK_GRANT` or `DOCK_WAIT` |

@@ -14,6 +14,7 @@ local DIG = { forward = turtle.dig, up = turtle.digUp, down = turtle.digDown }
 local ATTACK = { forward = turtle.attack, up = turtle.attackUp, down = turtle.attackDown }
 
 local TURTLES = { ["computercraft:turtle_normal"] = true, ["computercraft:turtle_advanced"] = true }
+local BEDROCK = "minecraft:bedrock"
 
 nav.STUCK_SECONDS = 60
 nav.BLOCKED_TRIES = 10
@@ -66,7 +67,7 @@ function nav.safePoint()
   end
 end
 
--- Returns "clear", "turtle", "protected", "undiggable", "no_tool" or "no_permission".
+-- Returns "clear", "turtle", "protected", "bedrock", "undiggable", "no_tool" or "no_permission".
 function nav.clear(dir)
   for i = 1, 32 do
     if not DETECT[dir]() then return "clear" end
@@ -74,6 +75,7 @@ function nav.clear(dir)
     if present then
       if nav.isTurtle(info.name) then return "turtle" end
       if nav.isProtected(info.name) then return "protected", info.name end
+      if info.name == BEDROCK then return "bedrock", info.name end
     end
     local ok, err = DIG[dir]()
     if ok then

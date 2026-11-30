@@ -41,7 +41,7 @@ local function reach(u, i)
   local detours = { 0 }
   if u.band.digUp then detours[#detours + 1] = 1 end
   if u.band.digDown then detours[#detours + 1] = -1 end
-  local last
+  local last, bedrock
   for _, dy in ipairs(detours) do
     local via = { x = target.x, y = target.y + dy, z = target.z }
     local ok, why, detail = nav.axis("y", via.y, IN_SECTOR)
@@ -49,21 +49,28 @@ local function reach(u, i)
     if ok then ok, why, detail = nav.axis("y", target.y, IN_SECTOR) end
     if ok then return true end
     if FATAL[why] then return false, why, detail end
+    if why == "bedrock" then bedrock = true end
     last = detail or why
   end
-  return false, "skip", last
+  return false, bedrock and "bedrock" or "skipped", last
 end
 
+-- Returns "ok", "skipped", "bedrock" (last band only), "no_tool" or "no_permission".
 local function digCell(u)
-  local skipped = false
+  local skipped, bedrock = false, false
   local sides = {}
   if u.band.digUp then sides[#sides + 1] = "up" end
   if u.band.digDown then sides[#sides + 1] = "down" end
   for _, side in ipairs(sides) do
     local state, detail = nav.clear(side)
-    if state == "no_tool" or state == "no_permission" then return "fatal", state, detail end
-    if state ~= "clear" then skipped = true end
+    if state == "no_tool" or state == "no_permission" then return state, detail end
+    if state == "bedrock" then
+      bedrock = true
+    elseif state ~= "clear" then
+      skipped = true
+    end
   end
+  if bedrock and u.band.last then return "bedrock" end
   return skipped and "skipped" or "ok"
 end
 
@@ -77,6 +84,7 @@ end
 -- or "fault" with a fault code and message.
 function miner.run(u)
   local S = T.S
+  if u.bedrock then return "done" end
   if not miner.cellOf(u, S.pose) then
     T.setState("TRAVEL")
     local entry = miner.cellPos(u, 0)
@@ -111,15 +119,21 @@ function miner.run(u)
     end
 
     local i = u.cursor
-    local ok, rwhy, detail = reach(u, i)
-    if ok then
-      local res, code, d2 = digCell(u)
-      if res == "fatal" then return "fault", T.codeFor(code), d2 end
-      if res == "skipped" then addSkip(u, i) end
-    elseif rwhy == "skip" then
+    local ok, res, detail = reach(u, i)
+    if ok then res, detail = digCell(u) end
+    if res == "skipped" then
       addSkip(u, i)
-    else
-      return "fault", T.codeFor(rwhy), detail or rwhy
+    elseif res == "bedrock" then
+      -- Bedrock in the last band is the world floor. The hub ends this band in all sectors of
+      -- the region (6.4).
+      if u.band.last then
+        log.info("%s: bedrock at cell %d, band done", u.unit, i)
+        u.bedrock = true
+        T.save()
+        return "done"
+      end
+    elseif res ~= "ok" then
+      return "fault", T.codeFor(res), detail or res
     end
     service.dropJunk(u.band.digDown)
     u.cursor = i + 1

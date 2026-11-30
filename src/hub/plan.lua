@@ -95,6 +95,7 @@ function plan.band(region, b)
     walkY = layers == 3 and top - 1 or top,
     digUp = layers == 3,
     digDown = layers >= 2,
+    last = bottom == region.min.y,
   }
 end
 

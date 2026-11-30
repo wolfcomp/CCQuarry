@@ -38,6 +38,8 @@ return function(t)
     local last = plan.band(r1, 1)
     t.eq(last.layers, 1)
     t.no(last.digUp or last.digDown, "1-layer band skips both")
+    t.ok(last.last, "bottom band is flagged last")
+    t.no(plan.band(r1, 0).last, "upper band is not last")
   end)
 
   t.test("edge sectors are smaller", function()

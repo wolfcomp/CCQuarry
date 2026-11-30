@@ -39,6 +39,7 @@ local CODES = {
   no_tool = "NO_TOOL",
   no_permission = "NO_PERMISSION",
   protected = "STUCK",
+  bedrock = "STUCK",
   undiggable = "STUCK",
   unloaded = "STUCK",
 }
@@ -288,6 +289,7 @@ local function doneUnit(u)
     unit = u.unit,
     stats = { cells = u.cells },
     skipped = S.skipped,
+    bedrock = u.bedrock,
     blocksMined = mined,
     pose = S.pose,
   }

@@ -245,8 +245,12 @@ print(("simulated %.0f s"):format(sim.time))
 check(#sim.errors == 0, "no computer crashed")
 for _, e in ipairs(sim.errors) do print("  " .. e) end
 check(finished, "hub plan reports both sites done")
-local ok, where = allMined(OW, OW_MIN, OW_MAX)
-check(ok, "overworld region mined" .. (where and (": " .. where) or ""))
+-- Bedrock at y 0 ends the last band (y 0 to 2) in every sector, so only the band above is mined.
+local ok, where = allMined(OW, { x = OW_MIN.x, y = 3, z = OW_MIN.z }, OW_MAX)
+check(ok, "overworld region mined above the bedrock band" .. (where and (": " .. where) or ""))
+local pit = hubPlan()
+pit = pit and pit.sites[1].regions[1]
+check(pit and pit.bedrock, "bedrock flagged the last band of the overworld region")
 ok, where = allMined(END, END_MIN, END_MAX)
 check(ok, "end region mined" .. (where and (": " .. where) or ""))
 
@@ -265,7 +269,7 @@ for _, s in ipairs(p and p.sites or {}) do
     for _, sec in ipairs(r.sectors) do skipped = skipped + (sec.sk or 0) end
   end
 end
-check(skipped > 0, ("bedrock and the protected chest were reported as skipped cells (%d)"):format(skipped))
+check(skipped > 0, ("the protected chest was reported as a skipped cell (%d)"):format(skipped))
 check(cc.getBlock(OW, PROTECTED) ~= nil, "protected chest still there")
 
 check((hub.files["/ccquarry/hub.log"] or ""):find("NO_WORK outside_claims to 24", 1, true) ~= nil,
