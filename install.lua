@@ -60,7 +60,7 @@ local function rawUrl(path)
   local branch = settings.get(BRANCH_SETTING) or DEFAULT_BRANCH
   local user, name = repo:match("^https?://github%.com/([^/]+)/([^/]+)")
   if user then
-    return ("https://raw.githubusercontent.com/%s/%s/%s/%s?nocache=%d"):format(user, name, branch, path, os.epoch("utc"))
+    return ("https://raw.githubusercontent.com/%s/%s/%s/%s?nocache="):format(user, name, branch, path) .. os.epoch("utc")
   end
   return repo .. "/" .. path
 end

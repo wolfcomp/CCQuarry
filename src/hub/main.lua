@@ -469,6 +469,10 @@ function handlers.HELLO(id, msg, now)
   end
   if site and site.dim ~= msg.dim then site = nil end
   if not site and msg.dimVerified then site = nearestSite(msg.dim, msg.pose) end
+  -- A turtle that left a site (moved to its pickup dock, then carried away) frees that dock.
+  for _, s in ipairs(H.plan.sites) do
+    if s ~= site then sched.dockRelease(s, id) end
+  end
   t.site = site and site.name or nil
 
   local leaseCheck = sched.reconcile(H.plan, id, msg.heldUnit, msg.cursor)
@@ -506,7 +510,11 @@ end
 function handlers.HEARTBEAT(id, msg, now)
   local t = registry.heartbeat(H.reg, id, msg, now)
   if not t then return end
-  if t.site then sites.heard(H.sites, t.site, now) end
+  if t.site then
+    sites.heard(H.sites, t.site, now)
+    local site = H.site(t.site)
+    if site then sched.dockRenew(site, id) end
+  end
   if msg.heldUnit then sched.renew(H.plan, msg.heldUnit, id) end
   H.changed()
 end

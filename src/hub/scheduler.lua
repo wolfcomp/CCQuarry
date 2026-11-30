@@ -293,6 +293,13 @@ function sched.dockRelease(site, turtleId, dockIdx)
   return false
 end
 
+-- Dock leases expire after silence, so any message from the holder renews them.
+function sched.dockRenew(site, turtleId)
+  for _, d in ipairs(site.docks) do
+    if d.holder == turtleId then d.u = 0 end
+  end
+end
+
 function sched.dockTick(site, dt, timeout)
   local expired = {}
   for i, d in ipairs(site.docks) do

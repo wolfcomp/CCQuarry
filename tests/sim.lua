@@ -185,8 +185,17 @@ cc.at(320, function()
   print(("[%6.1f] forced restart of the hub"):format(sim.time))
   hub:restart()
 end)
-cc.at(400, function() hub:type("quarry pause ow") end)
-cc.at(460, function() hub:type("quarry resume ow") end)
+cc.at(180, function() sim.storage.output.full = true end)
+cc.at(300, function() sim.storage.output.full = false end)
+cc.at(360, function()
+  print(("[%6.1f] hub off for 100 s"):format(sim.time))
+  hub:off()
+end)
+cc.at(460, function() hub:restart() end)
+cc.at(130, function() hub:type("quarry recall 23") end)
+cc.at(170, function() hub:type("quarry resume 23") end)
+cc.at(480, function() hub:type("quarry pause ow") end)
+cc.at(520, function() hub:type("quarry resume ow") end)
 
 local function allMined(dim, min, max)
   for x = min.x, max.x do
@@ -270,6 +279,10 @@ check(movedAt == "PICKUP", "turtle 21 waited in PICKUP for the operator")
 local st21 = readTable(t21, "/ccquarry/state")
 check(st21 and st21.site == "end-1", "turtle 21 joined end-1 after the move")
 check(t21.turtle.pos.x >= END_MIN.x, "turtle 21 worked in the End")
+
+local hubLog = hub.files["/ccquarry/hub.log"] or ""
+check(hubLog:find("FAULT %d+ STORAGE_FULL") ~= nil, "a full output frequency was reported as STORAGE_FULL")
+check(hubLog:find("RELEASE [^\n]+ by 23 %(recall%)") ~= nil, "a recalled turtle released its unit")
 
 for _, c in ipairs({ hub, t20, t21, t22, t23 }) do
   for path, body in pairs(c.files) do

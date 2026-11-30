@@ -206,11 +206,11 @@ local function makeEnv(c)
   end
   env.printError = function(...) env.print("ERROR", ...) end
   env.write = function(text) log(c, tostring(text)) end
+  -- Prompt answers given up front are used first, so installers do not race other events.
   env.read = function()
-    while true do
-      local _, line = pullEvent("sim_line")
-      return line
-    end
+    if c.answers and #c.answers > 0 then return table.remove(c.answers, 1) end
+    local _, line = pullEvent("sim_line")
+    return line
   end
 
   env.term = {
@@ -434,13 +434,20 @@ local function makeEnv(c)
 
   if c.turtle then env.turtle = cc.turtleApi(c, sleep) end
 
-  -- require resolves modules to the repository's src tree, like package.path on the computer.
-  local loaded = {}
-  env.package = { path = "", loaded = loaded }
+  -- Modules come from the computer's own /ccquarry/src when installed there, else from the
+  -- repository's src tree.
+  env.package = { path = "", loaded = {} }
   env.require = function(name)
+    local loaded = env.package.loaded
     if loaded[name] ~= nil then return loaded[name] end
-    local file = "src/" .. name:gsub("%.", "/") .. ".lua"
-    local fn, err = loadfile(file, "t", env)
+    local rel = name:gsub("%.", "/") .. ".lua"
+    local fn, err
+    local body = c.files["/ccquarry/src/" .. rel]
+    if body then
+      fn, err = load(body, "=" .. rel, "t", env)
+    else
+      fn, err = loadfile("src/" .. rel, "t", env)
+    end
     if not fn then error(err, 2) end
     local v = fn(name)
     if v == nil then v = true end
@@ -452,7 +459,25 @@ local function makeEnv(c)
     if not body then return nil, "File not found" end
     return load(body, "=" .. path, "t", e or env)
   end
-  env.http = nil
+  -- Like CC, every program run by the shell gets a fresh module cache.
+  env.shell = {
+    run = function(path, ...)
+      local fn, err = env.loadfile(path)
+      if not fn then
+        env.printError(err)
+        return false
+      end
+      env.package.loaded = {}
+      local ok, perr = xpcall(fn, debug.traceback, ...)
+      if not ok then
+        env.printError(tostring(perr))
+        sim.errors[#sim.errors + 1] = ("#%d %s: %s"):format(c.id, path, tostring(perr))
+      end
+      return ok
+    end,
+    getRunningProgram = function() return "" end,
+  }
+  env.http = sim.http and sim.http(c) or nil
   env.parallel = cc.parallel(env)
   return env
 end
@@ -692,6 +717,8 @@ function cc.computer(opts)
     settings = opts.settings or {},
     monitor = opts.monitor,
     turtle = opts.turtle,
+    args = opts.args or {},
+    answers = opts.answers,
     out = {},
     boots = 0,
   }, Computer)
@@ -720,10 +747,18 @@ function Computer:boot()
   if self.turtle then self.turtle.sel = 1 end
   local env = makeEnv(self)
   self.env = env
-  local fn = assert(loadfile(self.program, "t", env))
+  -- Like CC: a startup.lua on the computer runs at boot; otherwise the given program does.
+  local fn, args
+  if self.files["/startup.lua"] then
+    fn = assert(env.loadfile("/startup.lua"))
+    args = {}
+  else
+    fn = assert(loadfile(self.program, "t", env))
+    args = self.args
+  end
   local me = self
   self.co = coroutine.create(function()
-    local ok, err = xpcall(fn, debug.traceback)
+    local ok, err = xpcall(function() return fn(table.unpack(args)) end, debug.traceback)
     if not ok then
       sim.errors[#sim.errors + 1] = ("#%d %s: %s"):format(me.id, me.program, tostring(err))
       print(("[%6.1f] #%d crashed: %s"):format(sim.time, me.id, tostring(err)))
@@ -749,6 +784,14 @@ end
 -- A forced restart, as after a chunk reload or a server restart.
 function Computer:restart()
   self:boot()
+end
+
+function Computer:off()
+  self.alive = false
+  self.queue = {}
+  for k, v in pairs(sim.hosts) do
+    if v == self.id then sim.hosts[k] = nil end
+  end
 end
 
 function Computer:type(line)

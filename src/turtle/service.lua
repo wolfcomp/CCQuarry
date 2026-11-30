@@ -313,7 +313,7 @@ end
 
 -- Docks ----------------------------------------------------------------------------------------
 
-local function dockUnload(dock)
+local function dockUnload()
   local fuelBefore = nav.fuel()
   local moved, left = 0, 0
   for i = 1, MINING_SLOTS do
@@ -365,28 +365,30 @@ local function hover()
   nav.travel({ x = p.x, y = lanes.park, z = p.z }, { sector = T.currentSector() })
 end
 
--- Fallback service (8.3). minFuel is what the turtle needs to get back to work.
-function service.viaDock(unit, returnTo)
-  local lanes = cfg().lanes
-  local grant
-  while not grant do
+-- Waits for a dock lease, hovering in the Park layer. Returns the grant, or nil and a fault.
+function service.claimDock()
+  while true do
     local reply = net.request("DOCK_REQUEST", { pose = T.S.pose })
-    if reply and reply.t == "DOCK_GRANT" then
-      grant = reply
-    elseif reply and reply.noDocks then
-      return false, "NO_DOCK", "no ender chests and no docks in this site"
-    else
-      hover()
-      if T.waitInterruptible(5) then return false, "interrupted" end
-    end
+    if reply and reply.t == "DOCK_GRANT" then return reply end
+    if reply and reply.noDocks then return nil, "NO_DOCK", "no ender chests and no docks in this site" end
+    hover()
+    if T.waitInterruptible(5) then return nil, "interrupted" end
   end
+end
+
+function service.goToDock(grant)
   T.setState("RETURN")
   local dock = grant.pos
   local ok, why, detail = nav.travel({ x = dock.x, y = dock.y, z = dock.z }, { sector = T.currentSector() })
   if not ok then return false, T.codeFor(why), detail or why end
   T.setState("DOCK")
   nav.face(dock.facing)
-  while not dockUnload(dock) do
+  return true
+end
+
+-- minFuel is what the turtle needs to get back to work.
+function service.serveAtDock(unit, returnTo)
+  while not dockUnload() do
     T.reportFault("DOCK_FULL", "dock output chest refuses items", { keepState = true })
     if T.waitInterruptible(service.DOCK_RETRY) then break end
   end
@@ -397,6 +399,16 @@ function service.viaDock(unit, returnTo)
     if T.waitInterruptible(service.DOCK_RETRY) then break end
   end
   T.clearFault()
+end
+
+-- Fallback service (8.3).
+function service.viaDock(unit, returnTo)
+  local lanes = cfg().lanes
+  local grant, code, msg = service.claimDock()
+  if not grant then return false, code, msg end
+  local ok, why, detail = service.goToDock(grant)
+  if not ok then return false, why, detail end
+  service.serveAtDock(unit, returnTo)
   if lanes then nav.axis("y", lanes.park) end
   net.request("DOCK_RELEASE", { dock = grant.dock })
   if returnTo then

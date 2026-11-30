@@ -127,7 +127,7 @@ end
 
 local function interrupted()
   local c = T.ctl
-  return c.recall or c.move or c.revoke or c.release
+  return c.recall or c.move or (S.unit and (c.revoke or c.release))
 end
 
 -- Waits up to seconds; returns true when a command interrupts the wait. wake, if given, ends
@@ -153,12 +153,17 @@ function T.waitInterruptible(seconds)
   return T.wait(seconds)
 end
 
-function T.travelInterrupt()
+function T.travelInterrupt(u)
   local c = T.ctl
   if c.recall then return "recall" end
   if c.move then return "move" end
-  if c.revoke then return "revoked" end
   if c.release then return "release" end
+  if u and S.unit ~= u then return "revoked" end
+  if c.revoke then
+    local r = c.revoke
+    c.revoke = nil
+    if r == true or (u and r == u.unit) then return "revoked" end
+  end
   return nil
 end
 
@@ -229,7 +234,6 @@ function T.applyWelcome(w)
   end
   if w.leaseCheck == "revoked" and S.unit then
     log.warn("hub revoked %s", S.unit.unit)
-    T.ctl.revoke = S.unit.unit
     S.lastRect = T.sectorOf(S.unit)
     S.unit = nil
   elseif w.leaseCheck == "held" and w.unit and S.unit then
@@ -314,6 +318,10 @@ local NO_WORK_PARK = { site_finished = true, no_site_in_dimension = true }
 
 function states.IDLE()
   T.setState("IDLE")
+  if not S.unit then
+    T.ctl.revoke = nil
+    T.ctl.release = nil
+  end
   if T.ctl.move then return "MOVING" end
   if T.ctl.recall then return "PARK" end
   if S.unit then return "WORK" end
@@ -380,7 +388,8 @@ function states.WORK()
     T.save()
     return "PARK"
   end
-  T.reportFault(code or "STUCK", msg, { fatal = FATAL_CODES[code] })
+  -- A fault on the way to the unit says nothing about the unit itself.
+  T.reportFault(code or "STUCK", msg, { fatal = FATAL_CODES[code] and S.state == "MINE" })
   return "FAULT"
 end
 
@@ -425,19 +434,24 @@ function states.MOVING()
   end
   leavePit()
   releaseUnit("move")
-  local pickup = S.siteCfg and S.siteCfg.pickup
-  if service.hasChests() then
-    if service.freeSlots() < 14 or nav.fuel() < moveFuel then
-      T.setState("SERVICE")
-      service.inPlace(nil, { unload = true, refuelTo = moveFuel })
-    end
-  elseif pickup then
-    service.viaDock(nil, nil)
+  if service.hasChests() and (service.freeSlots() < 14 or nav.fuel() < moveFuel) then
+    T.setState("SERVICE")
+    service.inPlace(nil, { unload = true, refuelTo = moveFuel })
   end
-  if pickup then
-    T.setState("TRAVEL")
-    local ok, why = nav.travel({ x = pickup.x, y = pickup.y, z = pickup.z }, {})
-    if not ok then log.warn("cannot reach the pickup point: %s", tostring(why)) end
+  -- The pickup dock is leased like any dock visit and kept while the turtle waits there, so a
+  -- dock-only turtle never runs into it.
+  if S.siteCfg and S.siteCfg.pickup then
+    local grant, code = service.claimDock()
+    if grant then
+      local ok, why = service.goToDock(grant)
+      if not ok then
+        log.warn("cannot reach the pickup dock: %s", tostring(why))
+      elseif not service.hasChests() then
+        service.serveAtDock(nil, nil)
+      end
+    else
+      log.warn("no pickup dock: %s; waiting here", tostring(code))
+    end
   end
   S.moveTarget = target
   T.save()
@@ -466,6 +480,8 @@ function states.FAULT()
       T.ctl.recall = false
       T.clearFault()
       T.enderChests = service.hasChests()
+      -- The hub may have marked the unit FAILED; HELLO asks before any more digging.
+      net.hello()
       return "IDLE"
     end
   end

@@ -83,7 +83,10 @@ function miner.run(u)
     local ok, code, msg = service.ensureTravelFuel(u, service.routeCost(S.pose, entry))
     if not ok then return "fault", code, msg end
     local why, detail
-    ok, why, detail = nav.travel(entry, { sector = T.currentSector(), interrupt = T.travelInterrupt })
+    ok, why, detail = nav.travel(entry, {
+      sector = T.currentSector(),
+      interrupt = function() return T.travelInterrupt(u) end,
+    })
     if not ok then
       if T.INTERRUPTS[why] then return why end
       return "fault", T.codeFor(why), detail or why
