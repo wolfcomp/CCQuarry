@@ -49,8 +49,17 @@ function commands.new(H, args)
   ok("New empty quarry plan '" .. name .. "'. Remotes must use this quarry name.")
 end
 
-usage.site = "site add <site> <dim> [travelBase] [chunkBudget]"
+usage.site = "site add <site> <dim> [travelBase] [chunkBudget] | site budget <site> <chunks>"
 function commands.site(H, args)
+  if args[1] == "budget" then
+    local site, err = plan.setChunkBudget(H.plan, args[2], args[3])
+    if not site then return fail(err .. ". Usage: quarry site budget <site> <chunks>") end
+    H.planChanged()
+    local _, n = chunkReport(H, site)
+    ok(("Chunk budget of %s is now %d. The site needs %d chunks."):format(site.name, site.chunkBudget, n))
+    if n > site.chunkBudget then say(colors.yellow, "The site needs more chunks than the budget.") end
+    return
+  end
   if args[1] ~= "add" or not args[3] then return fail("Usage: quarry " .. usage.site) end
   local site, err = plan.addSite(H.plan, args[2], args[3], { travelBase = num(args[4]), chunkBudget = num(args[5]) })
   if not site then return fail(err) end
@@ -58,7 +67,13 @@ function commands.site(H, args)
     say(colors.yellow, "No limits for " .. site.dim .. ": add them to dims in hub.cfg before adding regions.")
   end
   H.planChanged()
-  ok(("Site %s in %s added"):format(site.name, site.dim))
+  ok(("Site %s in %s added, chunk budget %d"):format(site.name, site.dim, site.chunkBudget))
+  if not num(args[5]) then
+    -- The budget is only a warning threshold, so it should match the FTB Chunks force-load limit.
+    print("The chunk budget is configurable: give it after travelBase (use nil for the default lanes),")
+    print("for example quarry site add " .. site.name .. " " .. site.dim .. " nil 60,")
+    print("or change it later with quarry site budget " .. site.name .. " <chunks>.")
+  end
 end
 
 usage.region = "region add <site> <x1> <y1> <z1> <x2> <y2> <z2> [name] [priority] | region remove <site> <name>"
@@ -86,7 +101,8 @@ function commands.region(H, args)
   local _, n = chunkReport(H, site)
   print(("Site %s needs %d force-loaded chunks (quarry chunks %s lists them)"):format(site.name, n, site.name))
   if n > (site.chunkBudget or math.huge) then
-    say(colors.yellow, ("That is above the chunk budget of %d. Align regions to chunk borders to use fewer."):format(site.chunkBudget))
+    say(colors.yellow, ("That is above the chunk budget of %d. Align regions to chunk borders to use fewer,"):format(site.chunkBudget))
+    say(colors.yellow, ("or raise the budget with quarry site budget %s <chunks>."):format(site.name))
   end
   if region.min.x % 16 ~= 0 or region.min.z % 16 ~= 0 or (region.max.x + 1) % 16 ~= 0 or (region.max.z + 1) % 16 ~= 0 then
     say(colors.lightGray, "Tip: a region on chunk borders touches fewer chunks.")

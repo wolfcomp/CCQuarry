@@ -20,6 +20,9 @@ wget run https://raw.githubusercontent.com/wolfcomp/CCQuarry/master/install.lua 
    `quarry site add ow-north minecraft:overworld`,
    `quarry region add ow-north 96 70 -208 159 -60 -145 north-pit 1`,
    `quarry chunks ow-north`.
+   The chunk budget of a site (default 30) only sets when the hub warns about the chunk count.
+   Set it to your FTB Chunks force-load limit: `quarry site add <site> <dim> [travelBase] [chunkBudget]`
+   when you add the site, or `quarry site budget <site> <chunks>` at any time later.
 3. Install 4 or more anchors per site, high up and not in one plane.
 4. Put the output ender chest in slot 15 and the fuel ender chest in slot 16 of each turtle,
    place it in a claimed chunk of its site, then install it.

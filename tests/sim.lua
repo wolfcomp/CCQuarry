@@ -165,6 +165,7 @@ cc.computer({
 
 cc.at(20, function() hub:type("quarry status") end)
 cc.at(40, function() hub:type("quarry chunks ow") end)
+cc.at(45, function() hub:type("quarry site budget ow 40") end)
 cc.at(60, function()
   print(("[%6.1f] forced restart of turtle 20 at %d %d %d"):format(sim.time, t20.turtle.pos.x, t20.turtle.pos.y, t20.turtle.pos.z))
   t20:restart()
@@ -279,6 +280,13 @@ check(movedAt == "PICKUP", "turtle 21 waited in PICKUP for the operator")
 local st21 = readTable(t21, "/ccquarry/state")
 check(st21 and st21.site == "end-1", "turtle 21 joined end-1 after the move")
 check(t21.turtle.pos.x >= END_MIN.x, "turtle 21 worked in the End")
+
+local budgetSet = false
+for _, line in ipairs(hub.out) do
+  if line:find("Chunk budget of ow is now 40", 1, true) then budgetSet = true end
+end
+local finalPlan = hubPlan()
+check(budgetSet and finalPlan and finalPlan.sites[1].chunkBudget == 40, "quarry site budget changed the budget and it was saved")
 
 local hubLog = hub.files["/ccquarry/hub.log"] or ""
 check(hubLog:find("FAULT %d+ STORAGE_FULL") ~= nil, "a full output frequency was reported as STORAGE_FULL")

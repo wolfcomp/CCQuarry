@@ -69,6 +69,15 @@ function plan.addSite(p, name, dim, opts)
   return site
 end
 
+function plan.setChunkBudget(p, siteName, chunks)
+  local site = plan.site(p, siteName)
+  if not site then return nil, "no site " .. tostring(siteName) end
+  chunks = tonumber(chunks)
+  if not chunks or chunks < 1 or chunks ~= math.floor(chunks) then return nil, "the chunk budget must be a whole number above 0" end
+  site.chunkBudget = chunks
+  return site
+end
+
 function plan.bandCount(region)
   return math.ceil((region.max.y - region.min.y + 1) / 3)
 end
