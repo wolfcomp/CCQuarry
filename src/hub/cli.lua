@@ -1,0 +1,260 @@
+-- Terminal commands of the hub. Commands can be typed with or without the "quarry" prefix.
+
+local plan = require("hub.plan")
+local sites = require("hub.sites")
+local registry = require("hub.registry")
+local dims = require("common.dims")
+local log = require("common.log")
+
+local cli = {}
+
+local function say(color, text)
+  if term.isColour() then term.setTextColor(color) end
+  print(text)
+  term.setTextColor(colors.white)
+end
+
+local function ok(text) say(colors.lime, text) end
+local function fail(text) say(colors.red, text) end
+
+local function report(success, text)
+  if success then ok(text) else fail(text) end
+end
+
+local function num(v) return tonumber(v) end
+
+local function pct(f) return ("%.1f%%"):format((f or 0) * 100) end
+
+local function chunkReport(H, site)
+  local list = plan.chunkList(site, H.anchorPoints(site.name))
+  return list, #list
+end
+
+local commands = {}
+local usage = {}
+
+usage.new = "new <name> [--force]"
+function commands.new(H, args)
+  local name = args[1]
+  if not plan.validName(name) then return fail("Usage: quarry " .. usage.new) end
+  local hasWork = #H.plan.sites > 0
+  if hasWork and args[2] ~= "--force" then
+    return fail("A plan with " .. #H.plan.sites .. " site(s) exists. Add --force to replace it.")
+  end
+  H.plan = plan.new(name, H.cfg.sector)
+  H.sites = sites.new()
+  H.reg = registry.new()
+  H.rehost(name)
+  H.planChanged()
+  ok("New empty quarry plan '" .. name .. "'. Remotes must use this quarry name.")
+end
+
+usage.site = "site add <site> <dim> [travelBase] [chunkBudget]"
+function commands.site(H, args)
+  if args[1] ~= "add" or not args[3] then return fail("Usage: quarry " .. usage.site) end
+  local site, err = plan.addSite(H.plan, args[2], args[3], { travelBase = num(args[4]), chunkBudget = num(args[5]) })
+  if not site then return fail(err) end
+  if not dims.get(H.limits, site.dim) then
+    say(colors.yellow, "No limits for " .. site.dim .. ": add them to dims in hub.cfg before adding regions.")
+  end
+  H.planChanged()
+  ok(("Site %s in %s added"):format(site.name, site.dim))
+end
+
+usage.region = "region add <site> <x1> <y1> <z1> <x2> <y2> <z2> [name] [priority] | region remove <site> <name>"
+function commands.region(H, args)
+  if args[1] == "remove" then
+    local success, err = plan.removeRegion(H.plan, args[2], args[3])
+    if success then H.planChanged() end
+    return report(success, success and "Region removed" or err)
+  end
+  if args[1] ~= "add" then return fail("Usage: quarry " .. usage.region) end
+  local c = {}
+  for i = 3, 8 do
+    c[#c + 1] = num(args[i])
+    if not c[#c] then return fail("Usage: quarry " .. usage.region) end
+  end
+  local region, info = plan.addRegion(H.plan, args[2], { x = c[1], y = c[2], z = c[3] }, { x = c[4], y = c[5], z = c[6] },
+    args[9], num(args[10]), H.limits)
+  if not region then return fail(info) end
+  H.planChanged()
+  local site = plan.site(H.plan, args[2])
+  ok(("Region %s: %d..%d, %d..%d, %d..%d, %d sectors x %d bands"):format(region.name, region.min.x, region.max.x,
+    region.min.y, region.max.y, region.min.z, region.max.z, #region.sectors, plan.bandCount(region)))
+  if info.clamped then say(colors.yellow, "The y range was clamped to the dimension limits.") end
+  print(("Travel lanes at y %d..%d, park %d"):format(info.travelBase, info.travelBase + 3, info.travelBase + 4))
+  local _, n = chunkReport(H, site)
+  print(("Site %s needs %d force-loaded chunks (quarry chunks %s lists them)"):format(site.name, n, site.name))
+  if n > (site.chunkBudget or math.huge) then
+    say(colors.yellow, ("That is above the chunk budget of %d. Align regions to chunk borders to use fewer."):format(site.chunkBudget))
+  end
+  if region.min.x % 16 ~= 0 or region.min.z % 16 ~= 0 or (region.max.x + 1) % 16 ~= 0 or (region.max.z + 1) % 16 ~= 0 then
+    say(colors.lightGray, "Tip: a region on chunk borders touches fewer chunks.")
+  end
+end
+
+usage.dock = "dock add <site> <x> <y> <z> <facing 0=+Z 1=-X 2=-Z 3=+X>"
+function commands.dock(H, args)
+  if args[1] ~= "add" then return fail("Usage: quarry " .. usage.dock) end
+  local x, y, z = num(args[3]), num(args[4]), num(args[5])
+  if not x or not y or not z then return fail("Usage: quarry " .. usage.dock) end
+  local dock, idx = plan.addDock(H.plan, args[2], { x = x, y = y, z = z }, args[6])
+  if not dock then return fail(idx) end
+  H.planChanged()
+  ok(("Dock %d of %s at %d %d %d. Output chest below it, fuel chest in front."):format(idx, args[2], x, y, z))
+end
+
+usage.chunks = "chunks <site>"
+function commands.chunks(H, args)
+  local site = plan.site(H.plan, args[1] or "")
+  if not site then return fail("Usage: quarry " .. usage.chunks) end
+  local list, n = chunkReport(H, site)
+  local parts = {}
+  for _, c in ipairs(list) do parts[#parts + 1] = ("(%d,%d)"):format(c.x, c.z) end
+  textutils.pagedPrint(table.concat(parts, " "))
+  print(("%d chunks in %s (budget %d). Force-load them with FTB Chunks and allow fake players."):format(n,
+    dims.shortName(site.dim), site.chunkBudget or 0))
+end
+
+usage.status = "status [site]"
+function commands.status(H, args)
+  local only = args[1]
+  local lines = {}
+  local function add(text) lines[#lines + 1] = text end
+  add(("Quarry %s: %s, %s done, code %s"):format(H.plan.name, H.plan.paused and "paused" or "running",
+    pct(plan.quarryProgress(H.plan)), H.cv and H.cv:sub(1, 7) or "unknown"))
+  for _, s in ipairs(H.plan.sites) do
+    if not only or s.name == only then
+      local rec = sites.get(H.sites, s.name)
+      local r = H.rates[s.name] or {}
+      add(("%s (%s) %s%s%s: %s done, %d turtles, ETA %s"):format(s.name, dims.shortName(s.dim), rec.state,
+        s.paused and " paused" or "", s.finished and " finished" or "", pct(plan.siteProgress(s)),
+        #registry.list(H.reg, s.name), sites.formatMinutes(r.eta)))
+      for _, reg in ipairs(s.regions) do
+        local failed, skipped = 0, 0
+        for _, sec in ipairs(reg.sectors) do
+          if sec.f then failed = failed + 1 end
+          skipped = skipped + (sec.sk or 0)
+        end
+        add(("  region %s prio %d: %s, %d failed, %d skipped cells"):format(reg.name, reg.priority,
+          pct(1 - plan.regionRemaining(reg) / plan.regionVolume(reg)), failed, skipped))
+      end
+      local anchors = sites.anchorsOf(H.sites, s.name)
+      add(("  %d anchors, %d docks"):format(#anchors, #s.docks))
+    end
+  end
+  for _, t in ipairs(registry.list(H.reg, only)) do
+    local behind = H.cv and t.cv ~= H.cv and (" code " .. (t.cv and t.cv:sub(1, 7) or "?")) or ""
+    add(("  #%d %s %s/%s site %s fuel %s unit %s%s%s"):format(t.id, t.label or "", t.state or "?", t.liveness,
+      tostring(t.site), tostring(t.fuel), tostring(t.unit or "-"), t.fault and (" FAULT " .. t.fault.code) or "", behind))
+  end
+  if not only then
+    for _, a in pairs(H.sites.anchors) do
+      if H.cv and a.cv ~= H.cv then
+        add(("  anchor #%d (%s) on code %s"):format(a.id, a.site, a.cv and a.cv:sub(1, 7) or "?"))
+      end
+    end
+  end
+  textutils.pagedPrint(table.concat(lines, "\n"))
+end
+
+local function action(name)
+  return function(H, args)
+    report(H.actions[name](args[1]))
+  end
+end
+
+usage.pause = "pause [site or id]"
+commands.pause = action("pause")
+usage.resume = "resume [site or id]"
+commands.resume = action("resume")
+usage.recall = "recall [site or id]"
+commands.recall = action("recall")
+usage.abort = "abort [site]"
+commands.abort = action("abort")
+usage.retry = "retry <unit>"
+commands.retry = action("retry")
+usage.forget = "forget <id>"
+commands.forget = action("forget")
+
+usage.move = "move <id> <site>"
+function commands.move(H, args)
+  report(H.actions.move(args[1], args[2]))
+end
+
+usage.hints = "hints"
+function commands.hints(H)
+  if #H.hints == 0 then return print("No rebalance hints.") end
+  for _, h in ipairs(H.hints) do
+    print(("Move 1 turtle: %s -> %s (ETA %s -> %s)"):format(h.from, h.to, sites.formatMinutes(h.before),
+      sites.formatMinutes(h.after)))
+  end
+end
+
+usage.update = "update [--ref <commit>]"
+function commands.update(H, args)
+  local ref
+  if args[1] == "--ref" then
+    ref = args[2]
+    if not ref then return fail("Usage: quarry " .. usage.update) end
+  end
+  H.update(ref)
+end
+
+usage.log = "log [lines]"
+function commands.log(H, args)
+  for _, l in ipairs(log.recent(num(args[1]) or 15)) do print(l) end
+end
+
+usage.exit = "exit"
+
+usage.help = "help"
+function commands.help()
+  local names = {}
+  for name in pairs(usage) do names[#names + 1] = name end
+  table.sort(names)
+  local lines = {}
+  for _, name in ipairs(names) do lines[#lines + 1] = "quarry " .. usage[name] end
+  textutils.pagedPrint(table.concat(lines, "\n"))
+end
+
+local function split(text)
+  local out = {}
+  for word in text:gmatch("%S+") do out[#out + 1] = word end
+  return out
+end
+
+function cli.exec(H, text)
+  local args = split(text)
+  if args[1] == "quarry" then table.remove(args, 1) end
+  local name = table.remove(args, 1)
+  if not name then return true end
+  if name == "exit" then return false end
+  local fn = commands[name]
+  if not fn then
+    fail("Unknown command '" .. name .. "'. Type help.")
+    return true
+  end
+  local success, err = pcall(fn, H, args)
+  if not success then fail(tostring(err)) end
+  return true
+end
+
+function cli.run(H)
+  term.clear()
+  term.setCursorPos(1, 1)
+  say(colors.cyan, ("CCQuarry hub '%s'. Type help for commands."):format(H.plan.name))
+  local history = {}
+  while true do
+    if term.isColour() then term.setTextColor(colors.yellow) end
+    write("quarry> ")
+    term.setTextColor(colors.white)
+    local text = read(nil, history)
+    if text and text ~= "" then
+      history[#history + 1] = text
+      if not cli.exec(H, text) then return end
+    end
+  end
+end
+
+return cli
