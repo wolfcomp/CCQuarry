@@ -386,6 +386,14 @@ function H.actions.pause(target)
   return true, ("paused %d turtle(s)"):format(#list)
 end
 
+-- A pause of the quarry or of a site covers the target of a narrower resume. Without this the
+-- target stays paused, so the wider pause goes down one level to everything except the target.
+local function narrowQuarryPause()
+  if not H.plan.paused then return end
+  H.plan.paused = false
+  for _, s in ipairs(H.plan.sites) do s.paused = true end
+end
+
 function H.actions.resume(target)
   local list, kind = scope(target)
   if kind == "all" then
@@ -395,9 +403,20 @@ function H.actions.resume(target)
   if kind == "site" then
     local s = H.site(target)
     if not s then return false, "no site or turtle " .. tostring(target) end
+    narrowQuarryPause()
     s.paused = false
   end
   if kind == "turtle" and #list == 0 then return false, "no turtle " .. tostring(target) end
+  if kind == "turtle" then
+    narrowQuarryPause()
+    local s = H.site(list[1].site)
+    if s and s.paused then
+      s.paused = false
+      for _, o in pairs(H.reg.turtles) do
+        if o.site == s.name and o ~= list[1] then o.paused = true end
+      end
+    end
+  end
   for _, t in ipairs(list) do
     t.paused = false
     t.recalled = false

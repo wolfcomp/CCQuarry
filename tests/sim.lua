@@ -234,8 +234,10 @@ end)
 cc.at(460, function() hub:restart() end)
 cc.at(130, function() hub:type("quarry recall 23") end)
 cc.at(170, function() hub:type("quarry resume 23") end)
-cc.at(480, function() hub:type("quarry pause ow") end)
+-- A site resume must also free the site from a pause of the whole quarry.
+cc.at(480, function() hub:type("quarry pause") end)
 cc.at(520, function() hub:type("quarry resume ow") end)
+cc.at(530, function() hub:type("quarry resume end-1") end)
 
 -- A recheck while turtle 22 mines, and the REVOKE it sends to turtle 22 gets lost. Turtle 22 must
 -- not go on digging in a sector that the hub gives to another turtle. The REVOKE replies to its

@@ -926,7 +926,7 @@ Scale: on the first draw the UI picks the largest text scale of 2, 1.5, 1 and 0.
 | `quarry ores add <pattern>` / `quarry ores remove <pattern>` | Add or remove a player ore pattern, for example `allthemodium:*_ore`. The hub sends the new list to every turtle at once |
 | `quarry ores found [site]` | List the player ores that turtles found: site, x y z and block id |
 | `quarry ores clear <site> [<x> <y> <z>]` | Remove one found ore, or all found ores of the site, after a player mined them |
-| `quarry pause [site or id]` / `quarry resume [site or id]` | Pause or resume fleet, one site or one turtle. `resume` also clears recall and faults |
+| `quarry pause [site or id]` / `quarry resume [site or id]` | Pause or resume fleet, one site or one turtle. `resume` also clears recall and faults. When a wider pause covers the target of `resume`, that pause moves down one level: a fleet pause becomes a pause of each site, and a site pause becomes a pause of each other turtle in the site. The target then runs, and everything else stays paused |
 | `quarry recall [site or id]` | Send turtles to Park, releasing their units with cursors |
 | `quarry move <id> <site>` | Start the dimension move flow (4.5) |
 | `quarry hints` | Show rebalance hints |
