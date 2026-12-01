@@ -273,4 +273,49 @@ return function(t)
     t.eq(plan.addDock(p, "ow", { x = 1, y = 2, z = 3 }, 7), nil, "facing 7")
     t.eq(plan.pickup(plan.site(p, "ow")).dock, 1)
   end)
+
+  t.test("player ore patterns are validated and unique", function()
+    local p = pit()
+    t.ok(plan.addPlayerOre(p, "allthemodium:*_ore"), "glob pattern")
+    t.eq(plan.addPlayerOre(p, "allthemodium:*_ore"), nil, "duplicate")
+    t.eq(plan.addPlayerOre(p, "no_namespace"), nil, "pattern with no namespace")
+    t.eq(plan.addPlayerOre(p, "bad name:ore"), nil, "pattern with a space")
+    t.eq(#p.playerOres, 1)
+    t.ok(plan.removePlayerOre(p, "allthemodium:*_ore"), "remove")
+    t.eq(plan.removePlayerOre(p, "allthemodium:*_ore"), nil, "remove twice")
+    t.eq(#p.playerOres, 0)
+  end)
+
+  t.test("found player ores are stored once per position and can be cleared", function()
+    local site = plan.site(pit(), "ow")
+    local added = plan.recordOres(site, {
+      { x = 1, y = 5, z = 2, name = "a:ore" },
+      { x = 1, y = 5, z = 2, name = "a:ore" },
+      { x = 3, y = 9, z = 0, name = "a:ore" },
+      { x = "bad", y = 1, z = 1, name = "a:ore" },
+    })
+    t.eq(added, 2)
+    t.eq(plan.recordOres(site, { { x = 1, y = 5, z = 2, name = "a:ore" } }), 0, "known ore")
+    local list = plan.oreList(site)
+    t.eq(#list, 2)
+    t.eq(list[1].y, 9, "highest ore first")
+    t.eq(plan.clearOres(site, { x = 7, y = 7, z = 7 }), 0, "unknown position")
+    t.eq(plan.clearOres(site, { x = 1, y = 5, z = 2 }), 1)
+    t.eq(plan.clearOres(site), 1, "clear the rest")
+    t.eq(#plan.oreList(site), 0)
+  end)
+
+  t.test("found player ores stop at the limit", function()
+    local site = plan.site(pit(), "ow")
+    local old = plan.MAX_ORES
+    plan.MAX_ORES = 2
+    local added, dropped = plan.recordOres(site, {
+      { x = 1, y = 1, z = 1, name = "a:ore" },
+      { x = 2, y = 1, z = 1, name = "a:ore" },
+      { x = 3, y = 1, z = 1, name = "a:ore" },
+    })
+    plan.MAX_ORES = old
+    t.eq(added, 2)
+    t.eq(dropped, 1)
+  end)
 end

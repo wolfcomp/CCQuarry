@@ -27,6 +27,10 @@ wget run https://raw.githubusercontent.com/wolfcomp/CCQuarry/master/install.lua 
 4. Put the output ender chest in slot 15 and the fuel ender chest in slot 16 of each turtle,
    place it in a claimed chunk of its site, then install it.
 
+Ores that drop only for a real player: `quarry ores add allthemodium:*_ore` makes turtles leave
+matching blocks in place and send their positions to the hub. `quarry ores found` lists the
+positions; `quarry ores clear <site>` removes them from the list after you mine them.
+
 Type `help` at the `quarry>` prompt on the hub for all commands. `quarry update` updates the hub
 from git and then pushes the same commit to every other computer.
 

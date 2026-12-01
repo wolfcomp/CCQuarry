@@ -41,7 +41,9 @@ function commands.new(H, args)
   if hasWork and args[2] ~= "--force" then
     return fail("A plan with " .. #H.plan.sites .. " site(s) exists. Add --force to replace it.")
   end
+  local playerOres = H.plan.playerOres
   H.plan = plan.new(name, H.cfg.sector)
+  H.plan.playerOres = playerOres
   H.sites = sites.new()
   H.reg = registry.new()
   H.rehost(name)
@@ -173,7 +175,9 @@ function commands.status(H, args)
           pct(1 - plan.regionRemaining(reg) / plan.regionVolume(reg)), failed, skipped))
       end
       local anchors = sites.anchorsOf(H.sites, s.name)
-      add(("  %d anchors, %d docks"):format(#anchors, #s.docks))
+      local ores = #plan.oreList(s)
+      add(("  %d anchors, %d docks%s"):format(#anchors, #s.docks,
+        ores > 0 and (", %d player ores to mine (quarry ores found %s)"):format(ores, s.name) or ""))
     end
   end
   for _, t in ipairs(registry.list(H.reg, only)) do
@@ -228,6 +232,59 @@ usage.forget = "forget <id>"
 commands.forget = action("forget")
 usage.relocate = "relocate <id>"
 commands.relocate = action("relocate")
+
+usage.ores = "ores [list] | ores add|remove <pattern> | ores found [site] | ores clear <site> [<x> <y> <z>]"
+function commands.ores(H, args)
+  local sub = args[1] or "list"
+  if sub == "list" then
+    local list = H.plan.playerOres or {}
+    if #list == 0 then return print("No player ores. Turtles dig every block that is not protected.") end
+    print("Turtles leave these blocks for a player:")
+    for _, pattern in ipairs(list) do print("  " .. pattern) end
+    return
+  end
+  if sub == "add" or sub == "remove" then
+    local fn = sub == "add" and plan.addPlayerOre or plan.removePlayerOre
+    local success, err = fn(H.plan, args[2])
+    if not success then return fail(err) end
+    H.planChanged()
+    H.pushOres()
+    if sub == "add" then
+      return ok(("Turtles now leave %s in place and report where it is."):format(args[2]))
+    end
+    ok(("Turtles now dig %s."):format(args[2]))
+    print("quarry recheck <site> digs the cells that were skipped for it.")
+    return
+  end
+  if sub == "found" then
+    local lines = {}
+    for _, s in ipairs(H.plan.sites) do
+      if not args[2] or s.name == args[2] then
+        for _, o in ipairs(plan.oreList(s)) do
+          lines[#lines + 1] = ("%s (%s) %d %d %d %s"):format(s.name, dims.shortName(s.dim), o.x, o.y, o.z, o.name)
+        end
+      end
+    end
+    if #lines == 0 then return print("No player ores found.") end
+    lines[#lines + 1] = ("%d player ore(s). quarry ores clear <site> [x y z] removes them after you mine them."):format(#lines)
+    return textutils.pagedPrint(table.concat(lines, "\n"))
+  end
+  if sub == "clear" then
+    local site = plan.site(H.plan, args[2] or "")
+    if not site then return fail("Usage: quarry " .. usage.ores) end
+    local pos
+    if args[3] then
+      local x, y, z = num(args[3]), num(args[4]), num(args[5])
+      if not x or not y or not z then return fail("Usage: quarry " .. usage.ores) end
+      pos = { x = x, y = y, z = z }
+    end
+    local n = plan.clearOres(site, pos)
+    if n == 0 then return fail(pos and "No player ore at that position in " .. site.name or "No player ores in " .. site.name) end
+    H.planChanged()
+    return ok(("Cleared %d player ore(s) of %s."):format(n, site.name))
+  end
+  fail("Usage: quarry " .. usage.ores)
+end
 
 usage.move = "move <id> <site>"
 function commands.move(H, args)

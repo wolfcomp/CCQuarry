@@ -20,6 +20,7 @@ local S = persist.load(STATE_PATH) or {}
 S.doneQueue = S.doneQueue or {}
 S.releaseQueue = S.releaseQueue or {}
 S.skipped = S.skipped or {}
+S.ores = S.ores or {}
 
 local T = {
   S = S,
@@ -39,6 +40,7 @@ local CODES = {
   no_tool = "NO_TOOL",
   no_permission = "NO_PERMISSION",
   protected = "STUCK",
+  player_ore = "STUCK",
   bedrock = "STUCK",
   undiggable = "STUCK",
   unloaded = "STUCK",
@@ -79,7 +81,12 @@ function T.reportFault(code, message, opts)
   log.warn("FAULT %s: %s", code, tostring(message))
   if not opts.keepState then T.setState("FAULT") else T.save() end
   if net.welcomed then
-    net.fault(code, message, { unit = S.unit and S.unit.unit, fatal = opts.fatal })
+    local ores = #S.ores > 0 and S.ores or nil
+    local reply = net.fault(code, message, { unit = S.unit and S.unit.unit, fatal = opts.fatal, ores = ores })
+    if reply and ores then
+      S.ores = {}
+      T.save()
+    end
   end
   net.beat()
 end
@@ -214,10 +221,12 @@ function T.progress(u)
     cursor = u.cursor,
     blocksMined = mined,
     skipped = #S.skipped > 0 and S.skipped or nil,
+    ores = #S.ores > 0 and S.ores or nil,
   })
   if not reply then return "ok" end
   baseDug = baseDug + mined
   S.skipped = {}
+  S.ores = {}
   T.save()
   if reply.t == "REVOKE" then return "revoked" end
   return "ok"
@@ -237,6 +246,7 @@ function T.applyWelcome(w)
   S.site = w.site
   S.siteCfg = w.siteCfg
   T.protectPatterns = nil
+  T.orePatterns = nil
   T.timeouts = w.timeouts
   S.timeouts = w.timeouts
   if w.siteCfg then
@@ -298,6 +308,7 @@ local function doneUnit(u)
     unit = u.unit,
     stats = { cells = u.cells },
     skipped = S.skipped,
+    ores = #S.ores > 0 and S.ores or nil,
     bedrock = u.bedrock,
     blocksMined = mined,
     pose = S.pose,
@@ -306,6 +317,7 @@ local function doneUnit(u)
   local reply = net.welcomed and net.request("UNIT_DONE", payload)
   baseDug = baseDug + mined
   S.skipped = {}
+  S.ores = {}
   if reply then
     S.unit = reply.next and unitFrom(reply.next) or nil
   else

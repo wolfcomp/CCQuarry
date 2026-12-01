@@ -18,6 +18,7 @@ config.HUB_DEFAULTS = {
   protect = { "minecraft:chest", "minecraft:barrel", "enderstorage:ender_chest", "computercraft:*" },
   junk = {},
   junkEnabled = false,
+  playerOres = {},
   minFreeSlots = 1,
   refuelAt = 500,
   fuelReserve = 200,

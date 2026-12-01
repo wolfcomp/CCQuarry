@@ -28,15 +28,31 @@ end
 
 local function pose() return T.S.pose end
 
-local function patterns()
-  if T.protectPatterns then return T.protectPatterns end
+local function compile(globs)
   local list = {}
-  local protect = (T.S.siteCfg and T.S.siteCfg.protect) or T.defaultProtect or {}
-  for _, p in ipairs(protect) do
+  for _, p in ipairs(globs) do
     list[#list + 1] = "^" .. p:gsub("[%^%$%(%)%%%.%[%]%+%-%?]", "%%%0"):gsub("%*", ".*") .. "$"
   end
-  T.protectPatterns = list
   return list
+end
+
+local function patterns()
+  if not T.protectPatterns then
+    T.protectPatterns = compile((T.S.siteCfg and T.S.siteCfg.protect) or T.defaultProtect or {})
+  end
+  return T.protectPatterns
+end
+
+local function orePatterns()
+  if not T.orePatterns then T.orePatterns = compile((T.S.siteCfg and T.S.siteCfg.playerOres) or {}) end
+  return T.orePatterns
+end
+
+local function matchesAny(list, name)
+  for _, pat in ipairs(list) do
+    if name:match(pat) then return true end
+  end
+  return false
 end
 
 function nav.isTurtle(name)
@@ -46,10 +62,33 @@ end
 -- The turtle's own ender chest is the only protected block it may dig, and only while the
 -- service journal says it placed it.
 function nav.isProtected(name)
-  for _, pat in ipairs(patterns()) do
-    if name:match(pat) then return true end
+  return matchesAny(patterns(), name)
+end
+
+function nav.isPlayerOre(name)
+  return matchesAny(orePatterns(), name)
+end
+
+local DIR_DY = { up = 1, down = -1 }
+
+-- Returns the block position, or nil when the facing is not known yet (facing check at boot).
+local function blockAt(dir)
+  local p = pose()
+  if not p or not p.x then return nil end
+  if DIR_DY[dir] then return { x = p.x, y = p.y + DIR_DY[dir], z = p.z } end
+  if p.facing == nil then return nil end
+  return geom.ahead(p, p.facing)
+end
+
+-- The list waits in the state file until a PROGRESS, UNIT_DONE or FAULT reply arrives.
+local function noteOre(at, name)
+  local list = T.S.ores
+  for _, o in ipairs(list) do
+    if o.x == at.x and o.y == at.y and o.z == at.z then return end
   end
-  return false
+  list[#list + 1] = { x = at.x, y = at.y, z = at.z, name = name }
+  log.info("player ore %s at %d %d %d left in place", name, at.x, at.y, at.z)
+  T.save()
 end
 
 function nav.fuel()
@@ -67,7 +106,8 @@ function nav.safePoint()
   end
 end
 
--- Returns "clear", "turtle", "protected", "bedrock", "undiggable", "no_tool" or "no_permission".
+-- Returns "clear", "turtle", "protected", "player_ore", "bedrock", "undiggable", "no_tool" or
+-- "no_permission".
 function nav.clear(dir)
   for i = 1, 32 do
     if not DETECT[dir]() then return "clear" end
@@ -75,6 +115,12 @@ function nav.clear(dir)
     if present then
       if nav.isTurtle(info.name) then return "turtle" end
       if nav.isProtected(info.name) then return "protected", info.name end
+      if nav.isPlayerOre(info.name) then
+        local at = blockAt(dir)
+        if not at then return "player_ore", info.name end
+        noteOre(at, info.name)
+        return "player_ore", ("%s at %d %d %d"):format(info.name, at.x, at.y, at.z)
+      end
       if info.name == BEDROCK then return "bedrock", info.name end
     end
     local ok, err = DIG[dir]()
@@ -249,6 +295,19 @@ local function inRect(p, r)
   return r and p.x >= r.x1 and p.x <= r.x2 and p.z >= r.z1 and p.z <= r.z2
 end
 
+-- A block that stays in the walk layer can stand between the turtle and the shaft. The layer
+-- above the walk layer is mined. The layer below can be outside the region, so do not use it.
+local LEFT_IN_PLACE = { protected = true, player_ore = true, undiggable = true }
+
+local function toShaft(sector, opts)
+  local y = pose().y
+  local ok, why, detail = nav.goTo({ x = sector.x1, y = y, z = sector.z1 }, "xz", opts)
+  if ok or not LEFT_IN_PLACE[why] then return ok, why, detail end
+  ok, why, detail = nav.axis("y", y + 1, opts)
+  if not ok then return false, why, detail end
+  return nav.goTo({ x = sector.x1, y = y + 1, z = sector.z1 }, "xz", opts)
+end
+
 -- Lane routing (7.1): up or down to the X layer for the direction, along X, to the Z layer,
 -- along Z, then vertical to the target. opts.sector is the sector the turtle stands in; it
 -- leaves through that sector's shaft at the min corner. opts.interrupt can stop the trip.
@@ -261,14 +320,14 @@ local function laneTrip(target, opts)
     if inRect(target, sector) and target.y <= (sector.top or target.y) + 1 then
       -- Same sector: the walk layer is mined up to the cursor, and X then Z from the shaft
       -- only crosses mined cells.
-      local ok, why, detail = nav.goTo({ x = sector.x1, y = p.y, z = sector.z1 }, "xz", opts)
+      local ok, why, detail = toShaft(sector, opts)
       if not ok then return false, why, detail end
       ok, why, detail = nav.axis("y", target.y, opts)
       if not ok then return false, why, detail end
       return nav.goTo(target, "xz", opts)
     end
     if lanes and p.y < lanes.T then
-      local ok, why, detail = nav.goTo({ x = sector.x1, y = p.y, z = sector.z1 }, "xz", opts)
+      local ok, why, detail = toShaft(sector, opts)
       if not ok then return false, why, detail end
       ok, why, detail = nav.axis("y", lanes.T, opts)
       if not ok then return false, why, detail end

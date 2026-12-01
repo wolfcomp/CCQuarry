@@ -30,6 +30,14 @@ function CMD.move(msg) T.ctl.move = { site = msg.site, dim = msg.dim } end
 function CMD.reboot() T.ctl.reboot = true end
 function CMD.release() T.ctl.release = true end
 function CMD.relocate() T.ctl.relocate = true end
+-- Without a siteCfg the turtle has no WELCOME yet, and the WELCOME brings the list.
+function CMD.ores(msg)
+  if T.S.siteCfg and type(msg.ores) == "table" then
+    T.S.siteCfg.playerOres = msg.ores
+    T.orePatterns = nil
+    T.save()
+  end
+end
 function CMD.update(msg)
   if msg.ref and not proto.safeRef(msg.ref) then
     log.warn("ignored unsafe update ref")

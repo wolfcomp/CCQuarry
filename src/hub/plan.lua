@@ -499,6 +499,89 @@ function plan.chunkList(site, extraPoints)
   return list, set
 end
 
+-- Player ores --------------------------------------------------------------------------------
+
+-- Each found ore stays in hub.state until the operator clears it, and hub.state must fit on
+-- the hub disk.
+plan.MAX_ORES = 1000
+
+local ORE_PATTERN = "^[%w_%-%.:/%*]+$"
+
+function plan.addPlayerOre(p, pattern)
+  if type(pattern) ~= "string" or not pattern:match(ORE_PATTERN) or not pattern:find(":", 1, true) then
+    return nil, "a pattern is a block id such as allthemodium:allthemodium_ore; * matches any text"
+  end
+  p.playerOres = p.playerOres or {}
+  for _, have in ipairs(p.playerOres) do
+    if have == pattern then return nil, pattern .. " is already in the list" end
+  end
+  p.playerOres[#p.playerOres + 1] = pattern
+  return true
+end
+
+function plan.removePlayerOre(p, pattern)
+  for i, have in ipairs(p.playerOres or {}) do
+    if have == pattern then
+      table.remove(p.playerOres, i)
+      return true
+    end
+  end
+  return nil, "no pattern " .. tostring(pattern) .. " in the list"
+end
+
+local function oreKey(x, y, z)
+  return x .. "," .. y .. "," .. z
+end
+
+-- Returns the count of new ores and the count dropped at the limit.
+function plan.recordOres(site, list)
+  site.ores = site.ores or {}
+  local count = 0
+  for _ in pairs(site.ores) do count = count + 1 end
+  local added, dropped = 0, 0
+  for _, o in ipairs(type(list) == "table" and list or {}) do
+    if type(o) == "table" and type(o.x) == "number" and type(o.y) == "number" and type(o.z) == "number"
+      and type(o.name) == "string" then
+      local key = oreKey(o.x, o.y, o.z)
+      if not site.ores[key] then
+        if count >= plan.MAX_ORES then
+          dropped = dropped + 1
+        else
+          site.ores[key] = { x = o.x, y = o.y, z = o.z, name = o.name }
+          count = count + 1
+          added = added + 1
+        end
+      end
+    end
+  end
+  return added, dropped
+end
+
+function plan.oreList(site)
+  local list = {}
+  for _, o in pairs(site.ores or {}) do list[#list + 1] = o end
+  table.sort(list, function(a, b)
+    if a.y ~= b.y then return a.y > b.y end
+    if a.x ~= b.x then return a.x < b.x end
+    return a.z < b.z
+  end)
+  return list
+end
+
+-- pos nil clears every ore of the site. Returns the count removed.
+function plan.clearOres(site, pos)
+  if not site.ores then return 0 end
+  if not pos then
+    local n = #plan.oreList(site)
+    site.ores = {}
+    return n
+  end
+  local key = oreKey(pos.x, pos.y, pos.z)
+  if not site.ores[key] then return 0 end
+  site.ores[key] = nil
+  return 1
+end
+
 function plan.routeInside(set, from, to)
   local fcx, fcz = geom.chunkOf(from.x, from.z)
   local tcx, tcz = geom.chunkOf(to.x, to.z)

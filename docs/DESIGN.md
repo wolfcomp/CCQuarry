@@ -412,6 +412,19 @@ The only exception is the turtle's own ender chest during `SERVICE` (8.1), which
 
 A protected block in a cell of the unit makes that cell skipped (6.4). A protected block on a travel route stops the trip with `STUCK`.
 
+### 6.3.1 Player ores
+
+Some ores give their drops only to a real player. The `playerOres` list holds the block ids of these ores. It uses the same `*` patterns as `protect`. The turtle does not dig a block that matches the list:
+
+- In a cell of the unit, the block makes that cell skipped (6.4), the same as a protected block.
+- On a travel route, the block stops the trip with `STUCK`. The fault message gives the block id and its position.
+
+The turtle records the position and the block id of each player ore that it finds. It sends the records to the hub in the `ores` list of the next `PROGRESS`, `UNIT_DONE` or `FAULT`. Until a reply comes, the records stay in the state file. The hub stores each position once per site, up to 1000 per site, in `hub.state`. `quarry ores found` lists them, and `quarry status` shows the count per site. After a player mines the ores, `quarry ores clear` removes them from the list.
+
+The list is in `hub.cfg` (`playerOres`) only for the first boot. After that, the hub keeps the list in `hub.state`, and the operator changes it with `quarry ores add` and `quarry ores remove`. The hub sends the list in `siteCfg`, and it sends a changed list at once to every turtle with the `ores` command. A removed pattern does not make the skipped cells pending again. Use `quarry recheck` to mine them.
+
+A player ore in the walk layer can stand between a turtle and the shaft of its sector. In that case, the turtle goes up one layer and tries again (7.1).
+
 ### 6.4 Bedrock and unbreakable blocks
 
 If `dig` fails on a block that is not a turtle, not protected and not bedrock (for example a block from a mod that refuses to break), the turtle marks that cell as skipped and carries on. If the move into the next cell is impossible, the turtle tries the direct way, then over the top layer of the band (if the band digs up), then under its bottom layer (if the band digs down). If all three fail, it skips only that cell.
@@ -444,7 +457,7 @@ Above the regions of a site, the hub defines a travel base altitude `T = max(reg
 
 A route from A to B is: vertical to the X layer for the needed direction, move along X, vertical to the Z layer, move along Z, vertical down to the target. A turtle in any layer digs any block in its way except turtles and protected blocks, so the lanes clear themselves on first use.
 
-A turtle that starts inside a pit first leaves through the shaft of its sector up to T. A trip that stays inside the same sector goes to the shaft on the current layer, then vertical, then along X and Z, because those cells are already mined. A site with no regions has no lanes, and the turtle moves straight (y, then x, then z).
+A turtle that starts inside a pit first leaves through the shaft of its sector up to T. A trip that stays inside the same sector goes to the shaft on the current layer, then vertical, then along X and Z, because those cells are already mined. If a protected block, a player ore or an undiggable block stops the way to the shaft, the turtle goes one layer up and tries again. It never goes one layer down, because that layer can be below the region. A site with no regions has no lanes, and the turtle moves straight (y, then x, then z).
 
 ### 7.2 Shaft
 
@@ -587,14 +600,14 @@ Turtle to hub:
 | `HELLO` | status (see below), done (queued `UNIT_DONE` payloads) | `WELCOME` |
 | `HEARTBEAT` | status | none. Renews the unit lease and the dock lease. `REVOKE` when the turtle names a unit it does not hold and is not in `FAULT` (6.2) |
 | `REQUEST_WORK` | pose | `ASSIGN` or `NO_WORK` |
-| `PROGRESS` | unit, cursor, blocksMined (since the last report), skipped? (cell indexes) | `ACK`, or `REVOKE` when the turtle no longer holds the unit |
-| `UNIT_DONE` | unit, stats {cells}, skipped (cell indexes), bedrock? (bedrock found in the last band, 6.4), blocksMined, pose | `ACK` with an optional `next` unit (an `ASSIGN` payload, 5.3) |
+| `PROGRESS` | unit, cursor, blocksMined (since the last report), skipped? (cell indexes), ores? (player ores {x, y, z, name}, 6.3.1) | `ACK`, or `REVOKE` when the turtle no longer holds the unit |
+| `UNIT_DONE` | unit, stats {cells}, skipped (cell indexes), ores?, bedrock? (bedrock found in the last band, 6.4), blocksMined, pose | `ACK` with an optional `next` unit (an `ASSIGN` payload, 5.3) |
 | `RELEASE` | unit, cursor, reason (`operator`, `recall`, `move`, `moved`) | `ACK` |
 | `SERVICED` | kind (`unload` or `refuel`), items moved, fuelDrawn, fuel after | none (feeds metrics) |
 | `DOCK_REQUEST` | pose | `DOCK_GRANT` or `DOCK_WAIT` |
 | `DOCK_RELEASE` | dock | `ACK` |
 | `BLOCKED` | pose, dir (`forward`, `up`, `down`) | none (hub may send `YIELD` to the blocker) |
-| `FAULT` | code, message, pose, unit?, fatal? | `ACK`. With `fatal` and `unit`, the hub marks the unit FAILED |
+| `FAULT` | code, message, pose, unit?, fatal?, ores? | `ACK`. With `fatal` and `unit`, the hub marks the unit FAILED |
 
 The status payload of `HELLO` and `HEARTBEAT` is: label, state, dim, dimVerified, site, pose, fuel, fuelLimit, freeSlots, enderChests, heldUnit?, cursor?, fault?. Before a `HELLO`, the turtle sends its queued `RELEASE` messages, so the hub frees an old unit before it places the turtle.
 
@@ -629,10 +642,10 @@ Hub to turtle:
 | `REVOKE` | unit | The lease is gone (expired, or the hub no longer has the turtle as holder). Turtle stops at the next safe point and returns to IDLE |
 | `DOCK_GRANT` / `DOCK_WAIT` | dock index + pos / queue position, noDocks? | Dock lease |
 | `YIELD` | move (`park` or `aside`) | Step aside to clear a lane (7.3) |
-| `CMD` | `pause`, `resume`, `recall`, `move{site, dim}`, `abort`, `reboot`, `relocate`, `release`, `update{ref}` | Fleet, site or single-turtle command. The remote ACKs at once and acts at its next safe point. `update` also goes to anchors and viewers (12.4). Anchors also take `reboot` |
+| `CMD` | `pause`, `resume`, `recall`, `move{site, dim}`, `abort`, `reboot`, `relocate`, `release`, `update{ref}`, `ores{ores}` (the new `playerOres` list, 6.3.1) | Fleet, site or single-turtle command. The remote ACKs at once and acts at its next safe point. `update` also goes to anchors and viewers (12.4). Anchors also take `reboot` |
 | `ACK` | `re` | Request handled. Some replies carry more fields (above) |
 
-`siteCfg` holds: name, dim, lanes {T, L0, L1, L2, L3, park}, docks, pickup (the first dock, or nil), protect, junk, junkEnabled, limits, minFreeSlots, refuelAt, fuelReserve, autoRefuel, enderChests, paused, recalled.
+`siteCfg` holds: name, dim, lanes {T, L0, L1, L2, L3, park}, docks, pickup (the first dock, or nil), protect, junk, junkEnabled, playerOres, limits, minFreeSlots, refuelAt, fuelReserve, autoRefuel, enderChests, paused, recalled.
 
 `NO_WORK` reasons:
 
@@ -694,6 +707,7 @@ The turtle writes `/ccquarry/state` (a compact `textutils.serialize` table, writ
   doneQueue = {},                                      -- UNIT_DONE payloads the hub has not acknowledged
   releaseQueue = {},                                   -- RELEASE payloads the hub has not acknowledged
   skipped = {},                                        -- skipped cell indexes not yet reported
+  ores = {},                                           -- player ores {x, y, z, name} not yet reported
   lastRect = { x1 = 104, z1 = -192, x2 = 111, z2 = -185, top = 70 },  -- last sector, for the Park position
   fault = nil,                                         -- { code, message }
   selfParked = nil,
@@ -897,6 +911,10 @@ Scale: on the first draw the UI picks the largest text scale of 2, 1.5, 1 and 0.
 | `quarry dock add <site> <x> <y> <z> <facing>` | Add a dock (optional). `facing` is 0=+Z 1=-X 2=-Z 3=+X |
 | `quarry chunks <site>` | List the chunks to force-load with FTB Chunks (4.7) |
 | `quarry status [site]` | Print the quarry, each site (state, progress, turtles, ETA), each region (priority, progress, failed sectors, skipped cells), anchor and dock counts, each turtle with its `NO_WORK` reason, and the computers on another commit |
+| `quarry ores [list]` | Print the `playerOres` patterns (6.3.1) |
+| `quarry ores add <pattern>` / `quarry ores remove <pattern>` | Add or remove a player ore pattern, for example `allthemodium:*_ore`. The hub sends the new list to every turtle at once |
+| `quarry ores found [site]` | List the player ores that turtles found: site, x y z and block id |
+| `quarry ores clear <site> [<x> <y> <z>]` | Remove one found ore, or all found ores of the site, after a player mined them |
 | `quarry pause [site or id]` / `quarry resume [site or id]` | Pause or resume fleet, one site or one turtle. `resume` also clears recall and faults |
 | `quarry recall [site or id]` | Send turtles to Park, releasing their units with cursors |
 | `quarry move <id> <site>` | Start the dimension move flow (4.5) |
@@ -1022,6 +1040,7 @@ When a config file has a list (for example `protect`), the list replaces the def
   protect = { "minecraft:chest", "minecraft:barrel", "enderstorage:ender_chest", "computercraft:*" },
   junk = {},                    -- default for sites with no list; empty = keep everything
   junkEnabled = false,          -- junk is dropped only when this is true
+  playerOres = {},              -- first list only; later, quarry ores add/remove (6.3.1)
   minFreeSlots = 1,
   refuelAt = 500,
   fuelReserve = 200,

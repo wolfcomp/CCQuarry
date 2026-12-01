@@ -84,6 +84,11 @@ do
   end
   sites.resetForBoot(H.sites)
   registry.resetForBoot(H.reg)
+  -- hub.cfg gives only the first list. After that, the operator changes the list in hub.state.
+  if not H.plan.playerOres then
+    H.plan.playerOres = {}
+    for _, pattern in ipairs(cfg.playerOres or {}) do plan.addPlayerOre(H.plan, pattern) end
+  end
 end
 
 H.ctx = proto.context({ q = H.plan.name, key = cfg.key, cv = H.cv })
@@ -162,6 +167,7 @@ function H.siteConfig(site, t)
     protect = cfg.protect,
     junk = junk,
     junkEnabled = cfg.junkEnabled and #junk > 0,
+    playerOres = H.plan.playerOres,
     limits = dims.get(H.limits, site.dim),
     minFreeSlots = cfg.minFreeSlots,
     refuelAt = cfg.refuelAt,
@@ -194,6 +200,23 @@ local function addMined(t, unitId, blocks)
   if site then site.mined = (site.mined or 0) + blocks end
   if region then region.mined = (region.mined or 0) + blocks end
   if t then t.totals.mined = t.totals.mined + blocks end
+end
+
+local function addOres(t, unitId, ores)
+  if type(ores) ~= "table" or #ores == 0 then return end
+  local site = plan.findUnit(H.plan, unitId) or H.site(t and t.site)
+  if not site then return end
+  local added, dropped = plan.recordOres(site, ores)
+  if added > 0 then log.info("%d player ore(s) found in %s by %s", added, site.name, t and tostring(t.id) or "?") end
+  if dropped > 0 then
+    log.warn("%d player ore(s) in %s not stored: the limit is %d, quarry ores clear frees space", dropped, site.name,
+      plan.MAX_ORES)
+  end
+  if added > 0 then H.save() end
+end
+
+function H.pushOres()
+  for id in pairs(H.reg.turtles) do H.command(id, "ores", { ores = H.plan.playerOres }) end
 end
 
 local function assignReply(req, payload)
@@ -533,6 +556,7 @@ local REQUESTS = {
 }
 
 local function handleDone(id, t, d, now)
+  addOres(t, d.unit, d.ores)
   local ok, site, region, s, revoked = sched.done(H.plan, d.unit, id, d.skipped and #d.skipped or nil, d.bedrock)
   addMined(t, d.unit, d.blocksMined)
   if ok then
@@ -647,6 +671,7 @@ end
 function handlers.PROGRESS(id, msg, now)
   local t = registry.heard(H.reg, id, now)
   if t and t.site then sites.heard(H.sites, t.site, now) end
+  addOres(t, msg.unit, msg.ores)
   local res = sched.progress(H.plan, msg.unit, id, msg.cursor, msg.skipped and #msg.skipped or nil)
   addMined(t, msg.unit, msg.blocksMined)
   if t then t.cursor = msg.cursor end
@@ -746,6 +771,7 @@ function handlers.FAULT(id, msg, now)
     t.totals.faults = t.totals.faults + 1
     if msg.pose then t.pose = msg.pose end
   end
+  addOres(t, msg.unit, msg.ores)
   if msg.fatal and msg.unit then
     sched.fail(H.plan, msg.unit, id)
     H.save()

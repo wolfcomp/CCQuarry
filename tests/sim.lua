@@ -34,6 +34,22 @@ end
 local OW_MIN, OW_MAX = { x = 0, y = 0, z = 0 }, { x = 15, y = 5, z = 15 }
 local END_MIN, END_MAX = { x = 100, y = 47, z = 100 }, { x = 115, y = 52, z = 115 }
 local PROTECTED = { x = 10, y = 3, z = 10 }
+-- Blocks that only a player can mine: one in the walk layer, one in the dig-up layer, and one in
+-- the End whose pattern the operator adds while the turtles run.
+local PLAYER_ORES = {
+  { dim = OW, x = 6, y = 4, z = 3, name = "allthemodium:allthemodium_ore" },
+  { dim = OW, x = 3, y = 5, z = 12, name = "allthemodium:vibranium_ore" },
+  { dim = END, x = 106, y = 48, z = 109, name = "sim:deep_ore" },
+}
+
+-- A player ore in the walk layer makes its cell skipped, so the blocks above and below it in the
+-- band can stay too.
+local function nextToPlayerOre(dim, x, y, z)
+  for _, o in ipairs(PLAYER_ORES) do
+    if o.dim == dim and o.x == x and o.z == z and math.abs(o.y - y) <= 1 then return true end
+  end
+  return false
+end
 
 for x = -10, 30 do
   for z = -10, 30 do
@@ -57,6 +73,7 @@ for x = END_MIN.x, END_MAX.x do
     for y = END_MIN.y, END_MAX.y do cc.setBlock(END, { x = x, y = y, z = z }, { name = "minecraft:end_stone" }) end
   end
 end
+for _, o in ipairs(PLAYER_ORES) do cc.setBlock(o.dim, o, { name = o.name }) end
 
 -- Dock: output chest below the dock cell, fuel chest in front (facing +X).
 local DOCK = { x = 20, y = 8, z = 4, facing = 3 }
@@ -98,6 +115,7 @@ local hub = cc.computer({
       leaseTimeout = 600,
       -- Small inventories in effect, so in-place unloading runs often.
       minFreeSlots = 12,
+      playerOres = { "allthemodium:*_ore" },
       sites = {
         {
           name = "ow",
@@ -166,6 +184,7 @@ cc.computer({
 -- Script ---------------------------------------------------------------------------------------
 
 cc.at(20, function() hub:type("quarry status") end)
+cc.at(30, function() hub:type("quarry ores add sim:deep_ore") end)
 cc.at(40, function() hub:type("quarry chunks ow") end)
 cc.at(45, function() hub:type("quarry site budget ow 40") end)
 cc.at(60, function()
@@ -281,7 +300,8 @@ local function allMined(dim, min, max)
     for y = min.y, max.y do
       for z = min.z, max.z do
         local b = cc.getBlock(dim, { x = x, y = y, z = z })
-        if b and b.name ~= "minecraft:bedrock" and not (dim == OW and x == PROTECTED.x and y == PROTECTED.y and z == PROTECTED.z) then
+        if b and b.name ~= "minecraft:bedrock" and not (dim == OW and x == PROTECTED.x and y == PROTECTED.y and z == PROTECTED.z)
+          and not nextToPlayerOre(dim, x, y, z) then
           return false, ("%s at %d %d %d"):format(b.name, x, y, z)
         end
       end
@@ -389,6 +409,26 @@ for _, s in ipairs(p and p.sites or {}) do
 end
 check(skipped > 0, ("the protected chest was reported as a skipped cell (%d)"):format(skipped))
 check(cc.getBlock(OW, PROTECTED) ~= nil, "protected chest still there")
+
+local found = {}
+for _, s in ipairs(p and p.sites or {}) do
+  for _, o in pairs(s.ores or {}) do found[s.dim .. " " .. o.x .. " " .. o.y .. " " .. o.z] = o.name end
+end
+for _, o in ipairs(PLAYER_ORES) do
+  local b = cc.getBlock(o.dim, o)
+  check(b and b.name == o.name, ("player ore %s at %d %d %d is still there"):format(o.name, o.x, o.y, o.z))
+  check(found[o.dim .. " " .. o.x .. " " .. o.y .. " " .. o.z] == o.name,
+    ("the hub stored the position of %s at %d %d %d"):format(o.name, o.x, o.y, o.z))
+end
+hub:type("quarry ores found")
+cc.run(sim.time + 2)
+local listed = 0
+for _, line in ipairs(hub.out) do
+  for _, o in ipairs(PLAYER_ORES) do
+    if line:find(("%d %d %d %s"):format(o.x, o.y, o.z, o.name), 1, true) then listed = listed + 1 end
+  end
+end
+check(listed == #PLAYER_ORES, ("quarry ores found lists every player ore (%d)"):format(listed))
 
 check((hub.files["/ccquarry/hub.log"] or ""):find("NO_WORK outside_claims to 24", 1, true) ~= nil,
   "turtle 24 started outside the claims")
