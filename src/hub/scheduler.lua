@@ -13,7 +13,9 @@ local function eligible(region, s)
 end
 
 local function entryOf(region, s)
-  return { x = s.x1, y = plan.band(region, s.d).walkY, z = s.z1 }
+  local band = plan.band(region, s.d)
+  local col, row = geom.walkOffset(0, s.x2 - s.x1 + 1, plan.sectorArea(s), band.reverse)
+  return { x = s.x1 + col, y = band.walkY, z = s.z1 + row }
 end
 
 function sched.holding(p, turtleId)

@@ -26,14 +26,14 @@ local function width(u)
 end
 
 function miner.cellPos(u, i)
-  local col, row = geom.cellOffset(i, width(u))
+  local col, row = geom.walkOffset(i, width(u), u.cells, u.band.reverse)
   return { x = u.sector.x1 + col, y = u.band.walkY, z = u.sector.z1 + row }
 end
 
 function miner.cellOf(u, p)
   local s = u.sector
   if not p or p.y ~= u.band.walkY or p.x < s.x1 or p.x > s.x2 or p.z < s.z1 or p.z > s.z2 then return nil end
-  return geom.cellIndex(p.x - s.x1, p.z - s.z1, width(u))
+  return geom.walkIndex(p.x - s.x1, p.z - s.z1, width(u), u.cells, u.band.reverse)
 end
 
 -- Bedrock is up to 5 layers thick and has no fixed shape, so the walk layer can be in it.

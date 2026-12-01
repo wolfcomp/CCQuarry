@@ -384,7 +384,9 @@ cell index:  0  1  2  3
              8  9 10 11
 ```
 
-Columns run along +X from the sector's min-X edge, and rows run along +Z from its min-Z edge. The turtle first travels to cell 0 (the shaft, 7.2) and then reaches the cell at its cursor.
+Columns run along +X from the sector's min-X edge, and rows run along +Z from its min-Z edge. The turtle first travels to cell 0 and then reaches the cell at its cursor.
+
+Bands alternate direction. Band 0, 2, 4 and so on walk the path above from cell 0 at the shaft. Band 1, 3, 5 and so on walk the same path in reverse, so their cell 0 is the last cell of the path above. Each band then starts directly under the cell where the band above stops, and between two bands the turtle only goes down. The cursor still counts cells in walk order, so `cursor -> (row, col)` depends on the sector width, the cell count and the band direction (`band.reverse` in `ASSIGN`).
 
 **Position check.** The journal pose is dead reckoning, so a move counted wrong puts the turtle one or more cells off, and in a large region it then digs in the sector of another turtle. So the turtle checks its pose with GPS where it thinks it is:
 
@@ -393,7 +395,7 @@ Columns run along +X from the sector's min-X edge, and rows run along +Z from it
 
 Two GPS fixes must agree before they replace the pose, so one bad fix never moves a turtle that is in the correct cell. With no fix, or two fixes that disagree, the turtle logs a warning and keeps its journal pose. When GPS wins, the turtle logs both positions and travels again from the corrected pose. If the second try also misses, the facing is probably wrong (it turns every move), so the turtle runs the facing check (7.4) before the third try. After 3 misses it reports `STUCK` without digging into the sector.
 
-For each cell: dig forward until clear (up to 32 digs, with a short wait for falling gravel and sand), move, `digUp`, `digDown`, drop junk (6.5), then increment the cursor and save the state file. The cursor is the only progress state: `cursor -> (row, col)` is a pure function of the sector width, so resume is exact.
+For each cell: dig forward until clear (up to 32 digs, with a short wait for falling gravel and sand), move, `digUp`, `digDown`, drop junk (6.5), then increment the cursor and save the state file. The cursor is the only progress state: `cursor -> (row, col)` is a pure function of the unit, so resume is exact.
 
 For a 1- or 2-layer bottom band, the turtle walks the top layer of the band and skips `digUp` (or both). Before each cell the turtle stops at a safe point: it handles pause, revoke, release, recall, move, update and reboot commands there, and checks the self-park rule (10.4) and the service rule (8.4).
 
@@ -468,7 +470,7 @@ A turtle that starts inside a pit first leaves through the shaft of its sector u
 
 ### 7.2 Shaft
 
-Each sector has one entry column at its min-X, min-Z corner. The turtle goes down the shaft to the band's walk layer and goes back up the same way. If bedrock blocks the shaft, the turtle starts the band from the point where it stops (6.4). Because bands above are DONE (rule 7 in 5.3) and the sector is exclusive (rule 6 in 5.3), the shaft is always clear of other turtles below the region top.
+Each sector has one shaft column at its min-X, min-Z corner. A turtle leaves the sector up the shaft. A turtle that comes from outside the sector goes down the column of cell 0 of its band: the shaft for a forward band, the last cell of the path for a reversed band (6.2). The bands above are DONE, so both columns are open. Between two bands of one sector, the turtle goes straight down from where it stopped. If something other than bedrock blocks that column, it goes through the shaft. If bedrock blocks the shaft, the turtle starts the band from the point where it stops (6.4). Because bands above are DONE (rule 7 in 5.3) and the sector is exclusive (rule 6 in 5.3), the shaft is always clear of other turtles below the region top.
 
 Parked and waiting turtles hold the Park layer above the shaft of their last sector. The entry cell for a turtle outside the claims (4.7) is never a shaft column, so it does not land on top of a waiting turtle.
 
@@ -644,7 +646,7 @@ Hub to turtle:
 | Type | Payload | Meaning |
 | --- | --- | --- |
 | `WELCOME` | site (or nil), siteCfg, timeouts {heartbeat, leaseTimeout, staleAfter, lostAfter}, leaseCheck, unit?, reason? | Registration accepted. `leaseCheck` is `held` when the turtle keeps its held unit (then `unit` is its full `ASSIGN` payload), `revoked` when it must drop it, nil when it held none. `reason` is `no_site_in_dimension` or `dim_unverified` when there is no site |
-| `ASSIGN` | unit, site, region, sector {i, x1, z1, x2, z2}, band {index, top, bottom, layers, walkY, digUp, digDown}, regionTop, cursor, cells, leaseUntil | Lease granted. `leaseUntil` is `leaseTimeout` in live seconds |
+| `ASSIGN` | unit, site, region, sector {i, x1, z1, x2, z2}, band {index, top, bottom, layers, walkY, digUp, digDown, last, reverse}, regionTop, cursor, cells, leaseUntil | Lease granted. `leaseUntil` is `leaseTimeout` in live seconds |
 | `NO_WORK` | retryIn, reason, enter? | Nothing eligible now (see the table below) |
 | `REVOKE` | unit | The lease is gone (expired, or the hub no longer has the turtle as holder). Turtle stops at the next safe point and returns to IDLE |
 | `DOCK_GRANT` / `DOCK_WAIT` | dock index + pos / queue position, noDocks? | Dock lease |

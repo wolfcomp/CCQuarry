@@ -60,6 +60,31 @@ return function(t)
     t.eq(table.concat(order, " "), "0:0 1:0 2:0 3:0 3:1 2:1 1:1 0:1 0:2 1:2 2:2 3:2")
   end)
 
+  t.test("reversed walk is the serpentine backwards and its own inverse", function()
+    for w = 1, 9 do
+      for d = 1, 6 do
+        local n = w * d
+        for i = 0, n - 1 do
+          local col, row = geom.walkOffset(i, w, n, true)
+          local fc, fr = geom.cellOffset(n - 1 - i, w)
+          t.eq(col .. ":" .. row, fc .. ":" .. fr, ("w=%d d=%d i=%d"):format(w, d, i))
+          t.eq(geom.walkIndex(col, row, w, n, true), i, ("index for w=%d d=%d i=%d"):format(w, d, i))
+        end
+      end
+    end
+  end)
+
+  t.test("each band starts in the column where the band above stops", function()
+    for _, size in ipairs({ { 8, 8 }, { 4, 3 }, { 5, 2 }, { 1, 7 } }) do
+      local w, n = size[1], size[1] * size[2]
+      for _, reverse in ipairs({ false, true }) do
+        local ec, er = geom.walkOffset(n - 1, w, n, reverse)
+        local sc, sr = geom.walkOffset(0, w, n, not reverse)
+        t.eq(sc .. ":" .. sr, ec .. ":" .. er, ("%dx%d after reverse=%s"):format(size[1], size[2], tostring(reverse)))
+      end
+    end
+  end)
+
   t.test("chunk coordinates floor toward negative infinity", function()
     local cx, cz = geom.chunkOf(-1, -17)
     t.eq(cx, -1)

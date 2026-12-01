@@ -379,8 +379,14 @@ local function laneTrip(target, opts)
 
   if sector and inRect(p, sector) and p.y <= (sector.top or p.y) + 1 then
     if inRect(target, sector) and target.y <= (sector.top or target.y) + 1 then
-      -- Same sector: the walk layer is mined up to the cursor, and X then Z from the shaft
-      -- only crosses mined cells.
+      -- A reversed band starts under the cell where the band above stops. The way through the
+      -- shaft would dig a tunnel across the unmined walk layer to that cell.
+      if p.x == target.x and p.z == target.z and target.y < p.y then
+        local ok, why, detail = nav.axis("y", target.y, opts)
+        if ok or why == "bedrock" or not LEFT_IN_PLACE[why] then return ok, why, detail end
+      end
+      -- Same sector, forward band: the walk layer is mined up to the cursor, and X then Z from
+      -- the shaft only crosses mined cells.
       local ok, why, detail = toShaft(sector, opts)
       if not ok then return false, why, detail end
       ok, why, detail = nav.axis("y", target.y, opts)

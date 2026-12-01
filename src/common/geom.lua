@@ -84,6 +84,19 @@ function geom.cellIndex(col, row, w)
   return row * w + col
 end
 
+-- A reversed band starts at the cell where the band above stops, so the turtle only goes down
+-- between two bands.
+function geom.walkOffset(i, w, cells, reverse)
+  if reverse then i = cells - 1 - i end
+  return geom.cellOffset(i, w)
+end
+
+function geom.walkIndex(col, row, w, cells, reverse)
+  local i = geom.cellIndex(col, row, w)
+  if reverse then i = cells - 1 - i end
+  return i
+end
+
 function geom.chunkOf(x, z)
   return math.floor(x / 16), math.floor(z / 16)
 end

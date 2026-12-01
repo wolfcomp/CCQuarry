@@ -96,6 +96,7 @@ function plan.band(region, b)
     digUp = layers == 3,
     digDown = layers >= 2,
     last = bottom == region.min.y,
+    reverse = b % 2 == 1,
   }
 end
 
