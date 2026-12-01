@@ -414,7 +414,9 @@ function service.viaDock(unit, returnTo)
   if returnTo then
     T.setState("TRAVEL")
     ok, why, detail = nav.travel(returnTo, { sector = unit and T.sectorOf(unit) })
-    if not ok then return false, T.codeFor(why), detail or why end
+    -- Bedrock can block the shaft above the walk layer. Inside the sector, the miner goes over it.
+    local onBedrock = why == "bedrock" and unit and geom.inRect(T.S.pose.x, T.S.pose.z, unit.sector)
+    if not ok and not onBedrock then return false, T.codeFor(why), detail or why end
   end
   return true
 end

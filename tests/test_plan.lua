@@ -243,7 +243,6 @@ return function(t)
     b.sectors[2].d = 2
     b.sectors[3].d = 1
     b.sectors[3].h = 7
-    b.bedrock = true
     local changes, revoked = plan.separateRegions(p, "ow")
     t.eq(#changes, 1)
     t.eq(#revoked, 1)
@@ -254,7 +253,6 @@ return function(t)
     t.eq(b1.sectors[1].d, 2)
     t.eq(b1.sectors[2].d, 1)
     t.eq(b1.sectors[2].h, nil, "no lease on the new sector")
-    t.ok(b1.bedrock, "same floor keeps bedrock")
     t.eq(plan.findUnit(p, "ow/b/s2/b1"), nil, "old unit id is stale")
   end)
 

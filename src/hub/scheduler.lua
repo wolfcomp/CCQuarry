@@ -161,36 +161,13 @@ function sched.progress(p, id, turtleId, cursor, skipped)
   return "ok"
 end
 
-local function advance(region, s)
-  s.d = s.d + 1
-  if region.bedrock and s.d == plan.bandCount(region) - 1 then s.d = s.d + 1 end
-  s.c = 0
-  s.h = nil
-  s.u = 0
-  s.f = nil
-end
-
 -- A unit that went back to PENDING but was not taken yet is still correct work to finish.
--- bedrock from the last band ends that band in every sector of the region; the fifth return
--- value lists the leases this takes from other turtles.
-function sched.done(p, id, turtleId, skipped, bedrock)
+function sched.done(p, id, turtleId, skipped)
   local site, region, s = current(p, id)
   if not s then return false, "stale" end
   if s.h ~= nil and s.h ~= turtleId then return false, "not_holder" end
   if type(skipped) == "number" then s.sk = s.sk + skipped end
-  local last = plan.bandCount(region) - 1
-  local floor = bedrock and s.d == last
-  advance(region, s)
-  local revoked = {}
-  if floor then
-    region.bedrock = true
-    for _, o in ipairs(region.sectors) do
-      if o.d == last then
-        if o.h then revoked[#revoked + 1] = { turtle = o.h, unit = plan.unitId(site.name, region.name, o.i, o.d) } end
-        advance(region, o)
-      end
-    end
-  end
+  s.d, s.c, s.h, s.u, s.f = s.d + 1, 0, nil, 0, nil
   if region.sweep then
     local open = false
     for _, o in ipairs(region.sectors) do
@@ -198,7 +175,7 @@ function sched.done(p, id, turtleId, skipped, bedrock)
     end
     if not open then region.sweep = nil end
   end
-  return true, site, region, s, revoked
+  return true, site, region, s
 end
 
 function sched.release(p, id, turtleId, cursor)
@@ -229,8 +206,7 @@ function sched.retry(p, id)
 end
 
 -- All bands of the region are PENDING again. Empty cells cost one move and no dig, so a turtle
--- only digs where blocks are left. region.bedrock stays, because the last band ends again at
--- the same bedrock. Returns the leases this takes from turtles.
+-- only digs where blocks are left. Returns the leases this takes from turtles.
 local function resetSector(site, region, s, revoked)
   if s.h then revoked[#revoked + 1] = { turtle = s.h, unit = plan.currentUnitId(site, region, s) } end
   s.d, s.c, s.h, s.u, s.f, s.sk = 0, 0, nil, 0, nil, 0

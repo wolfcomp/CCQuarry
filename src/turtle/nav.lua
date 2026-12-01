@@ -295,17 +295,78 @@ local function inRect(p, r)
   return r and p.x >= r.x1 and p.x <= r.x2 and p.z >= r.z1 and p.z <= r.z2
 end
 
--- A block that stays in the walk layer can stand between the turtle and the shaft. The layer
--- above the walk layer is mined. The layer below can be outside the region, so do not use it.
-local LEFT_IN_PLACE = { protected = true, player_ore = true, undiggable = true }
+-- A block that stays in the walk layer can stand between the turtle and the shaft. The layers
+-- above the walk layer up to the region top are mined. The layer below can be outside the
+-- region, so do not use it. Bedrock can be more than one layer high.
+local LEFT_IN_PLACE = { protected = true, player_ore = true, undiggable = true, bedrock = true }
+
+nav.CLIMB_STEPS = 64
+
+local function column(p) return p.x .. "," .. p.z end
+
+-- Bedrock can hang over the turtle. The turtle then searches the layer inside the rect for a
+-- column that is open above, and backs up from dead ends.
+local function climbOne(rect, opts)
+  local seen, trail = {}, {}
+  for _ = 1, nav.CLIMB_STEPS do
+    local ok, why, detail = nav.move("up", opts)
+    if ok or not LEFT_IN_PLACE[why] then return ok, why, detail end
+    local p = geom.copy(pose())
+    seen[column(p)] = true
+    local stepped = false
+    for f = 0, 3 do
+      local a = geom.ahead(p, f)
+      if inRect(a, rect) and not seen[column(a)] then
+        seen[column(a)] = true
+        nav.face(f)
+        if nav.forward(opts) then
+          trail[#trail + 1] = p
+          stepped = true
+          break
+        end
+      end
+    end
+    if not stepped then
+      local back = table.remove(trail)
+      if not back then return false, why, detail end
+      ok, why, detail = nav.goTo(back, "xz", opts)
+      if not ok then return false, why, detail end
+    end
+  end
+  return false, "stuck", "no open column above"
+end
+
+-- Moves to layer y. On the way up, the turtle steps aside inside the rect under bedrock.
+function nav.toLayer(rect, y, opts)
+  while pose().y < y do
+    local ok, why, detail = climbOne(rect, opts)
+    if not ok then return false, why, detail end
+  end
+  return nav.axis("y", y, opts)
+end
 
 local function toShaft(sector, opts)
-  local y = pose().y
-  local ok, why, detail = nav.goTo({ x = sector.x1, y = y, z = sector.z1 }, "xz", opts)
-  if ok or not LEFT_IN_PLACE[why] then return ok, why, detail end
-  ok, why, detail = nav.axis("y", y + 1, opts)
-  if not ok then return false, why, detail end
-  return nav.goTo({ x = sector.x1, y = y + 1, z = sector.z1 }, "xz", opts)
+  local top = math.max(pose().y + 1, sector.top or pose().y + 1)
+  while true do
+    local ok, why, detail = nav.goTo({ x = sector.x1, y = pose().y, z = sector.z1 }, "xz", opts)
+    if ok or not LEFT_IN_PLACE[why] or pose().y >= top then return ok, why, detail end
+    ok, why, detail = climbOne(sector, opts)
+    if not ok then return false, why, detail end
+  end
+end
+
+-- Bedrock can also be in the shaft column above the turtle. Under the region top, the turtle
+-- climbs beside it and comes back to the shaft.
+local function upShaft(sector, y, opts)
+  local top = sector.top or pose().y
+  while true do
+    local ok, why, detail = toShaft(sector, opts)
+    if not ok then return false, why, detail end
+    ok, why, detail = nav.axis("y", y, opts)
+    if ok or not LEFT_IN_PLACE[why] or pose().y >= top then return ok, why, detail end
+    ok, why, detail = climbOne(sector, opts)
+    if not ok then return false, why, detail end
+  end
 end
 
 -- Lane routing (7.1): up or down to the X layer for the direction, along X, to the Z layer,
@@ -327,9 +388,7 @@ local function laneTrip(target, opts)
       return nav.goTo(target, "xz", opts)
     end
     if lanes and p.y < lanes.T then
-      local ok, why, detail = toShaft(sector, opts)
-      if not ok then return false, why, detail end
-      ok, why, detail = nav.axis("y", lanes.T, opts)
+      local ok, why, detail = upShaft(sector, lanes.T, opts)
       if not ok then return false, why, detail end
     end
   end

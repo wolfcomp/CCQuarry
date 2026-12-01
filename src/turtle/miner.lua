@@ -36,7 +36,11 @@ function miner.cellOf(u, p)
   return geom.cellIndex(p.x - s.x1, p.z - s.z1, width(u))
 end
 
--- Direct first; then over the top layer or under the bottom layer of the band (6.4).
+-- Bedrock is up to 5 layers thick and has no fixed shape, so the walk layer can be in it.
+miner.BEDROCK_LIFT = 5
+
+-- Direct first; then over the top layer or under the bottom layer of the band (6.4). After
+-- bedrock, also over the mined layers above the band, but not above the region top.
 local function reach(u, i)
   local target = miner.cellPos(u, i)
   if geom.samePos(T.S.pose, target) then return true end
@@ -44,35 +48,47 @@ local function reach(u, i)
   if u.band.digUp then detours[#detours + 1] = 1 end
   if u.band.digDown then detours[#detours + 1] = -1 end
   local last, bedrock
-  for _, dy in ipairs(detours) do
-    local via = { x = target.x, y = target.y + dy, z = target.z }
-    local ok, why, detail = nav.axis("y", via.y, IN_SECTOR)
+  local n = 1
+  while detours[n] do
+    local via = { x = target.x, y = target.y + detours[n], z = target.z }
+    local ok, why, detail = nav.toLayer(u.sector, via.y, IN_SECTOR)
     if ok then ok, why, detail = nav.goTo(via, "xz", IN_SECTOR) end
     if ok then ok, why, detail = nav.axis("y", target.y, IN_SECTOR) end
     if ok then return true end
     if FATAL[why] then return false, why, detail end
-    if why == "bedrock" then bedrock = true end
+    if why == "bedrock" then
+      -- The blocks under bedrock are out of reach, so the cell is done where the turtle stops.
+      local p = T.S.pose
+      if p.x == target.x and p.z == target.z then
+        if p.y >= u.band.bottom and p.y <= u.band.top then return true end
+        return false, "bedrock", detail
+      end
+      if not bedrock then
+        for dy = u.band.top - target.y + 1, miner.BEDROCK_LIFT do
+          if target.y + dy <= u.regionTop then detours[#detours + 1] = dy end
+        end
+      end
+      bedrock = true
+    end
     last = detail or why
+    n = n + 1
   end
   return false, bedrock and "bedrock" or "skipped", last
 end
 
--- Returns "ok", "skipped", "bedrock" (last band only), "no_tool" or "no_permission".
+-- Bedrock can stop the turtle above or below the walk layer, so the sides come from the pose.
+-- Returns "ok", "skipped", "no_tool" or "no_permission".
 local function digCell(u)
-  local skipped, bedrock = false, false
+  local skipped = false
+  local y = T.S.pose.y
   local sides = {}
-  if u.band.digUp then sides[#sides + 1] = "up" end
-  if u.band.digDown then sides[#sides + 1] = "down" end
+  if y < u.band.top then sides[#sides + 1] = "up" end
+  if y > u.band.bottom then sides[#sides + 1] = "down" end
   for _, side in ipairs(sides) do
     local state, detail = nav.clear(side)
     if state == "no_tool" or state == "no_permission" then return state, detail end
-    if state == "bedrock" then
-      bedrock = true
-    elseif state ~= "clear" then
-      skipped = true
-    end
+    if state ~= "clear" and state ~= "bedrock" then skipped = true end
   end
-  if bedrock and u.band.last then return "bedrock" end
   return skipped and "skipped" or "ok"
 end
 
@@ -110,7 +126,9 @@ local function travelChecked(u, target, where)
       sector = T.currentSector(),
       interrupt = function() return T.travelInterrupt(u) end,
     })
-    if not ok then return false, why, detail end
+    -- Bedrock can block the shaft above the walk layer. Inside the sector, reach() goes over it.
+    local onBedrock = why == "bedrock" and geom.inRect(T.S.pose.x, T.S.pose.z, u.sector)
+    if not ok and not onBedrock then return false, why, detail end
     if checkPosition(u, where) then return true end
     if try == 2 then
       -- A second miss after a fresh route points at a wrong facing, which turns every move.
@@ -126,7 +144,6 @@ end
 -- or "fault" with a fault code and message.
 function miner.run(u)
   local S = T.S
-  if u.bedrock then return "done" end
   if not miner.cellOf(u, S.pose) then
     T.setState("TRAVEL")
     local entry = miner.cellPos(u, 0)
@@ -166,18 +183,10 @@ function miner.run(u)
     local i = u.cursor
     local ok, res, detail = reach(u, i)
     if ok then res, detail = digCell(u) end
+    -- The operator cannot clear bedrock, so a cell in bedrock is never a skipped cell.
     if res == "skipped" then
       addSkip(u, i)
-    elseif res == "bedrock" then
-      -- Bedrock in the last band is the world floor. The hub ends this band in all sectors of
-      -- the region (6.4).
-      if u.band.last then
-        log.info("%s: bedrock at cell %d, band done", u.unit, i)
-        u.bedrock = true
-        T.save()
-        return "done"
-      end
-    elseif res ~= "ok" then
+    elseif res ~= "ok" and res ~= "bedrock" then
       return "fault", T.codeFor(res), detail or res
     end
     service.dropJunk(u.band.digDown)

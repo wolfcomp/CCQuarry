@@ -152,36 +152,17 @@ return function(t)
     t.no(sched.done(p, a.unit, 1), "already done")
   end)
 
-  t.test("bedrock in the last band ends that band in every sector of the region", function()
+  t.test("the last band of one sector ends only that sector", function()
     local p, site = world()
     local r = plan.region(site, "a")
-    local s0, s1, s2, s3 = r.sectors[1], r.sectors[2], r.sectors[3], r.sectors[4]
+    local s0, s1 = r.sectors[1], r.sectors[2]
     s0.d, s0.h = 1, 1
     s1.d, s1.h, s1.c = 1, 2, 9
-    s2.d, s2.h = 0, 3
-    s3.d = 1
-    local ok, _, _, _, revoked = sched.done(p, "ow/a/s0/b1", 1, nil, true)
-    t.ok(ok, "done")
-    t.ok(r.bedrock, "region flagged")
-    t.eq(#revoked, 1)
-    t.eq(revoked[1].turtle, 2)
-    t.eq(revoked[1].unit, "ow/a/s1/b1")
-    for _, s in ipairs({ s0, s1, s3 }) do t.ok(plan.sectorDone(r, s), "sector " .. s.i .. " done") end
-    t.eq(s1.h, nil)
-    t.eq(s2.h, 3, "a sector above the last band keeps its lease")
-    t.ok(sched.done(p, "ow/a/s2/b0", 3), "upper band done")
-    t.ok(plan.sectorDone(r, s2), "the last band is not mined after the flag")
-    t.no(plan.region(site, "b").bedrock, "other regions keep their last band")
-  end)
-
-  t.test("bedrock from an upper band changes nothing", function()
-    local p, site = world()
-    local a = sched.request(p, site, turtle(1), LIVE)
-    local ok, _, r, s, revoked = sched.done(p, a.unit, 1, nil, true)
-    t.ok(ok, "done")
-    t.no(r.bedrock, "region not flagged")
-    t.eq(#revoked, 0)
-    t.eq(s.d, 1)
+    t.ok(sched.done(p, "ow/a/s0/b1", 1), "done")
+    t.ok(plan.sectorDone(r, s0), "sector 0 done")
+    t.no(plan.sectorDone(r, s1), "sector 1 still mines its last band")
+    t.eq(s1.h, 2, "sector 1 keeps its lease")
+    t.eq(s1.c, 9, "sector 1 keeps its cursor")
   end)
 
   t.test("recheck makes every band of the region PENDING again", function()

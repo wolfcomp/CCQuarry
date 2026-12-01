@@ -51,12 +51,30 @@ local function nextToPlayerOre(dim, x, y, z)
   return false
 end
 
+-- Bedrock fills the last band (y 0 to 2) in an irregular shape, as in the real world. It is in
+-- the walk layer, over open cells and in the shaft of the sector at 0 0.
+local function isBedrock(x, y, z)
+  if y == 0 then return (x + z) % 7 == 0 end
+  if y == 1 then return (x * 5 + z * 3) % 11 == 0 end
+  if y == 2 then return (x + 2 * z) % 13 == 0 end
+  return false
+end
+
+-- A block under bedrock in its column is out of reach of a turtle in the band.
+local function underBedrock(dim, x, y, z)
+  if dim ~= OW then return false end
+  for above = y + 1, 2 do
+    if isBedrock(x, above, z) then return true end
+  end
+  return false
+end
+
 for x = -10, 30 do
   for z = -10, 30 do
     cc.setBlock(OW, { x = x, y = 6, z = z }, { name = "minecraft:grass_block" })
     for y = 0, 5 do
       local name = "minecraft:stone"
-      if y == 0 and (x + z) % 7 == 0 then
+      if isBedrock(x, y, z) then
         name = "minecraft:bedrock"
       elseif (x * 3 + z + y) % 23 == 0 then
         name = "minecraft:gravel"
@@ -301,7 +319,7 @@ local function allMined(dim, min, max)
       for z = min.z, max.z do
         local b = cc.getBlock(dim, { x = x, y = y, z = z })
         if b and b.name ~= "minecraft:bedrock" and not (dim == OW and x == PROTECTED.x and y == PROTECTED.y and z == PROTECTED.z)
-          and not nextToPlayerOre(dim, x, y, z) then
+          and not nextToPlayerOre(dim, x, y, z) and not underBedrock(dim, x, y, z) then
           return false, ("%s at %d %d %d"):format(b.name, x, y, z)
         end
       end
@@ -383,12 +401,8 @@ if lostRevoke and lostRevoke.at then
   check(lostRevoke.cleared and lostRevoke.cleared - lostRevoke.at <= 15,
     ("turtle 22 got the REVOKE in %s s"):format(tostring(lostRevoke.cleared and lostRevoke.cleared - lostRevoke.at)))
 end
--- Bedrock at y 0 ends the last band (y 0 to 2) in every sector, so only the band above is mined.
-local ok, where = allMined(OW, { x = OW_MIN.x, y = 3, z = OW_MIN.z }, OW_MAX)
-check(ok, "overworld region mined above the bedrock band" .. (where and (": " .. where) or ""))
-local pit = hubPlan()
-pit = pit and pit.sites[1].regions[1]
-check(pit and pit.bedrock, "bedrock flagged the last band of the overworld region")
+local ok, where = allMined(OW, OW_MIN, OW_MAX)
+check(ok, "overworld region mined down to the bedrock" .. (where and (": " .. where) or ""))
 ok, where = allMined(END, END_MIN, END_MAX)
 check(ok, "end region mined" .. (where and (": " .. where) or ""))
 

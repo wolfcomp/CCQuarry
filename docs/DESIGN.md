@@ -142,7 +142,7 @@ The hub validates every region and its travel lanes against the limits of its di
 
 | Dimension | Floor (lowest y mined) | Ceiling (highest y used, lanes included) | Notes |
 | --- | --- | --- | --- |
-| `minecraft:overworld` | -64 | 319 | Bedrock in the last band ends that band in the region (section 6.4) |
+| `minecraft:overworld` | -64 | 319 | The bottom bands are mined around the bedrock (section 6.4) |
 | `minecraft:the_end` | 0 | 255 | Void below the islands. Empty cells cost moves only |
 | `allthemodium:mining` | -64 | 319 | Built in for the modpack's mining dimension |
 | Any other dimension | from config | from config | The hub refuses a region in a dimension with no limits in the config. `quarry site add` warns about it |
@@ -248,7 +248,7 @@ Regions of a site must not share blocks: two turtles in two overlapping sectors 
 - The regions are taken in list order. A region keeps every block that no earlier region has.
 - A region that shares blocks with an earlier region is cut into up to 6 cuboid pieces around it. X and Z cuts come first, so the pieces keep the full height where they can. A region that is fully inside earlier regions is removed.
 - The pieces get new names `<region>.1`, `<region>.2` and so on, with the priority of the old region. Unit ids of the old region become stale, so holders of its leases get `REVOKE`, and a `HELLO` that shows an old unit is revoked.
-- A piece with the same top as the old region keeps the bands that were DONE in all old sectors under each new sector. Cursors, FAILED flags and skipped counts start again. A piece with the old floor keeps `bedrock` (6.4).
+- A piece with the same top as the old region keeps the bands that were DONE in all old sectors under each new sector. Cursors, FAILED flags and skipped counts start again.
 - Regions with no overlap do not change.
 
 ### 5.2 Work units
@@ -399,7 +399,7 @@ For a 1- or 2-layer bottom band, the turtle walks the top layer of the band and 
 
 Progress reports: every 16 cells the turtle sends `PROGRESS{unit, cursor, blocksMined, skipped}`. The hub renews the lease on each report and on each `HEARTBEAT` that names the held unit. A state change sends a `HEARTBEAT` at once. When the hub replies `REVOKE` to a `PROGRESS`, the turtle drops the unit and goes to `IDLE`.
 
-The hub sends a `REVOKE` only once, and it can get lost. A turtle that missed it digs on in a sector the hub can give to another turtle, so two turtles mine one sector. So when a `HEARTBEAT` names a unit that the turtle does not hold (the lease expired or went to another turtle, or a recheck, bedrock or layout made the unit stale), the hub sends `REVOKE` again. A turtle in `FAULT` is the exception: it does not move, and the `HELLO` after `RESUME` revokes the unit. A `REVOKE` for a unit other than the current one is ignored at the next safe point, so a heartbeat that crosses a `UNIT_DONE` does no harm.
+The hub sends a `REVOKE` only once, and it can get lost. A turtle that missed it digs on in a sector the hub can give to another turtle, so two turtles mine one sector. So when a `HEARTBEAT` names a unit that the turtle does not hold (the lease expired or went to another turtle, or a recheck or layout made the unit stale), the hub sends `REVOKE` again. A turtle in `FAULT` is the exception: it does not move, and the `HELLO` after `RESUME` revokes the unit. A `REVOKE` for a unit other than the current one is ignored at the next safe point, so a heartbeat that crosses a `UNIT_DONE` does no harm.
 
 ### 6.3 What the turtle never digs
 
@@ -429,7 +429,14 @@ A player ore in the walk layer can stand between a turtle and the shaft of its s
 
 If `dig` fails on a block that is not a turtle, not protected and not bedrock (for example a block from a mod that refuses to break), the turtle marks that cell as skipped and carries on. If the move into the next cell is impossible, the turtle tries the direct way, then over the top layer of the band (if the band digs up), then under its bottom layer (if the band digs down). If all three fail, it skips only that cell.
 
-The turtle finds `minecraft:bedrock` with `inspect` and does not try to dig it. Bedrock is never a skipped cell, because the operator cannot clear it. In a band above the last band of the region, the turtle goes on to the next cell. In the last band (the payload sets `band.last`), bedrock is the world floor: the turtle stops and sends `UNIT_DONE` with `bedrock = true`. The hub then sets `bedrock` on the region and marks the last band DONE in every sector of the region. A turtle that holds one of those units gets `REVOKE`. A sector that finishes its band above the last band later skips the last band. The ore between the bedrock blocks in that band stays in the ground.
+The turtle finds `minecraft:bedrock` with `inspect` and does not try to dig it. Bedrock is never a skipped cell, because the operator cannot clear it. Bedrock is up to 5 layers thick and has no fixed shape, so it can fill the walk layer, the layers above it and the shaft. The turtle mines around it:
+
+- If bedrock stops the way into the next cell, the turtle also tries the layers above the band, up to 5 layers over the walk layer and never above the region top. The bands above are DONE, so these layers are open.
+- If bedrock stops the turtle in the column of the cell, the turtle digs the band layers above and below it from that point. The blocks under bedrock in that column stay in the ground. If the turtle cannot get into the column, it goes on to the next cell.
+- If bedrock hangs over the turtle when it must go up, the turtle steps to a next cell of the same layer in its sector and tries again. It backs up from dead ends.
+- If bedrock blocks the shaft above the walk layer, the turtle stops on it and starts the band from there.
+
+Each sector mines its last band to the bedrock. Bedrock in one sector has no effect on the other sectors.
 
 Skipped cell indexes go to the hub in the `skipped` list of the next `PROGRESS` or `UNIT_DONE`. The hub counts them per sector. The map shows a sector with skipped cells in red, and `quarry status` prints the count per region, so the operator knows the region is not fully clear.
 
@@ -457,11 +464,11 @@ Above the regions of a site, the hub defines a travel base altitude `T = max(reg
 
 A route from A to B is: vertical to the X layer for the needed direction, move along X, vertical to the Z layer, move along Z, vertical down to the target. A turtle in any layer digs any block in its way except turtles and protected blocks, so the lanes clear themselves on first use.
 
-A turtle that starts inside a pit first leaves through the shaft of its sector up to T. A trip that stays inside the same sector goes to the shaft on the current layer, then vertical, then along X and Z, because those cells are already mined. If a protected block, a player ore or an undiggable block stops the way to the shaft, the turtle goes one layer up and tries again. It never goes one layer down, because that layer can be below the region. A site with no regions has no lanes, and the turtle moves straight (y, then x, then z).
+A turtle that starts inside a pit first leaves through the shaft of its sector up to T. A trip that stays inside the same sector goes to the shaft on the current layer, then vertical, then along X and Z, because those cells are already mined. If a protected block, a player ore, an undiggable block or bedrock stops the way to the shaft, the turtle goes one layer up and tries again, up to the region top. It never goes one layer down, because that layer can be below the region. If bedrock is over the turtle or in the shaft above it, the turtle climbs beside it in its sector (6.4). A turtle that gets a new unit while it is still in the pit of its last sector leaves through the shaft of that last sector. A site with no regions has no lanes, and the turtle moves straight (y, then x, then z).
 
 ### 7.2 Shaft
 
-Each sector has one entry column at its min-X, min-Z corner. The turtle goes down the shaft to the band's walk layer and goes back up the same way. Because bands above are DONE (rule 7 in 5.3) and the sector is exclusive (rule 6 in 5.3), the shaft is always clear of other turtles below the region top.
+Each sector has one entry column at its min-X, min-Z corner. The turtle goes down the shaft to the band's walk layer and goes back up the same way. If bedrock blocks the shaft, the turtle starts the band from the point where it stops (6.4). Because bands above are DONE (rule 7 in 5.3) and the sector is exclusive (rule 6 in 5.3), the shaft is always clear of other turtles below the region top.
 
 Parked and waiting turtles hold the Park layer above the shaft of their last sector. The entry cell for a turtle outside the claims (4.7) is never a shaft column, so it does not land on top of a waiting turtle.
 
@@ -601,7 +608,7 @@ Turtle to hub:
 | `HEARTBEAT` | status | none. Renews the unit lease and the dock lease. `REVOKE` when the turtle names a unit it does not hold and is not in `FAULT` (6.2) |
 | `REQUEST_WORK` | pose | `ASSIGN` or `NO_WORK` |
 | `PROGRESS` | unit, cursor, blocksMined (since the last report), skipped? (cell indexes), ores? (player ores {x, y, z, name}, 6.3.1) | `ACK`, or `REVOKE` when the turtle no longer holds the unit |
-| `UNIT_DONE` | unit, stats {cells}, skipped (cell indexes), ores?, bedrock? (bedrock found in the last band, 6.4), blocksMined, pose | `ACK` with an optional `next` unit (an `ASSIGN` payload, 5.3) |
+| `UNIT_DONE` | unit, stats {cells}, skipped (cell indexes), ores?, blocksMined, pose | `ACK` with an optional `next` unit (an `ASSIGN` payload, 5.3) |
 | `RELEASE` | unit, cursor, reason (`operator`, `recall`, `move`, `moved`) | `ACK` |
 | `SERVICED` | kind (`unload` or `refuel`), items moved, fuelDrawn, fuel after | none (feeds metrics) |
 | `DOCK_REQUEST` | pose | `DOCK_GRANT` or `DOCK_WAIT` |
@@ -920,7 +927,7 @@ Scale: on the first draw the UI picks the largest text scale of 2, 1.5, 1 and 0.
 | `quarry move <id> <site>` | Start the dimension move flow (4.5) |
 | `quarry hints` | Show rebalance hints |
 | `quarry retry <unit>` | FAILED to PENDING |
-| `quarry recheck <site> [region]` | Make every band of the region (or of all regions of the site) PENDING again, with cursor 0 and skipped count 0, and open a finished site again. Holders of a lease in those regions get `REVOKE`. Turtles walk every band again: an empty cell costs one move and no dig, so they dig only blocks that are left or came back. A region with `bedrock` (6.4) keeps it, so the last band ends at the bedrock again. The region gives out its sectors from the min corner until it is done again (rule 12 in 5.3). Site progress starts again from 0% |
+| `quarry recheck <site> [region]` | Make every band of the region (or of all regions of the site) PENDING again, with cursor 0 and skipped count 0, and open a finished site again. Holders of a lease in those regions get `REVOKE`. Turtles walk every band again: an empty cell costs one move and no dig, so they dig only blocks that are left or came back. The region gives out its sectors from the min corner until it is done again (rule 12 in 5.3). Site progress starts again from 0% |
 | `quarry recheck <site> <region> <sector>` | The same for one sector (its index, as in `s12`), with no min-corner order. Only the holder of that sector gets `REVOKE` |
 | `quarry relocate <id>` | The turtle reboots at its next safe point (with `pending` and `service` empty) and forgets its facing, so the boot takes the position from GPS and runs the facing check again (10.1). It keeps its unit, and a turtle in `FAULT` boots back into `FAULT` |
 | `quarry forget <id>` | Remove a dead turtle, release its unit and dock leases now, and drop its queued commands |

@@ -557,19 +557,10 @@ local REQUESTS = {
 
 local function handleDone(id, t, d, now)
   addOres(t, d.unit, d.ores)
-  local ok, site, region, s, revoked = sched.done(H.plan, d.unit, id, d.skipped and #d.skipped or nil, d.bedrock)
+  local ok, site, region, s = sched.done(H.plan, d.unit, id, d.skipped and #d.skipped or nil)
   addMined(t, d.unit, d.blocksMined)
   if ok then
     log.info("DONE %s by %d", d.unit, id)
-    if d.bedrock and region.bedrock then
-      log.info("bedrock in the last band of %s/%s: band done in all sectors", site.name, region.name)
-    end
-    for _, e in ipairs(revoked) do
-      log.info("revoke %s of %d: bedrock band", e.unit, e.turtle)
-      send(e.turtle, H.ctx:msg("REVOKE", { unit = e.unit }))
-      local o = H.reg.turtles[e.turtle]
-      if o and o.unit == e.unit then o.unit = nil end
-    end
     if t then
       t.lastSector = { site = site.name, region = region.name, i = s.i }
       if t.unit == d.unit then t.unit = nil end

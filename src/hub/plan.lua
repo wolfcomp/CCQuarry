@@ -300,7 +300,6 @@ function plan.separateRegions(p, siteName)
           min = box.min,
           max = box.max,
           priority = r.priority,
-          bedrock = r.bedrock and box.min.y == r.min.y or nil,
         }
         plan.buildSectors(piece, p.sector.x, p.sector.z)
         carryProgress(r, piece)

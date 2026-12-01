@@ -70,9 +70,15 @@ function T.sectorOf(u)
   return { x1 = s.x1, z1 = s.z1, x2 = s.x2, z2 = s.z2, top = u.regionTop }
 end
 
+-- After a REVOKE, the turtle can get a new unit while it is still in the pit of its last sector.
+-- It must leave through that shaft, because bedrock can hang over the place where it stops.
 function T.currentSector()
-  if S.unit then return T.sectorOf(S.unit) end
-  return S.lastRect
+  local rect = S.unit and T.sectorOf(S.unit)
+  local p = S.pose
+  if S.lastRect and p and p.x and not (rect and geom.inRect(p.x, p.z, rect)) and geom.inRect(p.x, p.z, S.lastRect) then
+    return S.lastRect
+  end
+  return rect or S.lastRect
 end
 
 function T.reportFault(code, message, opts)
@@ -309,7 +315,6 @@ local function doneUnit(u)
     stats = { cells = u.cells },
     skipped = S.skipped,
     ores = #S.ores > 0 and S.ores or nil,
-    bedrock = u.bedrock,
     blocksMined = mined,
     pose = S.pose,
   }
