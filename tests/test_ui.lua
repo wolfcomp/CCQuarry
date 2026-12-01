@@ -1,5 +1,5 @@
 -- The monitor UI against a recording monitor, with the few CC globals it needs stubbed.
-colors = colors or setmetatable({}, { __index = function() return 1 end })
+colors = colors or setmetatable({}, { __index = function(_, k) return k end })
 os.epoch = os.epoch or function() return 1700000000000 end
 
 local ui = require("hub.ui")
@@ -14,11 +14,11 @@ local function monitor()
   function m.getSize() return 79, 26 end
   function m.setCursorPos(x, y) m.x, m.y = x, y end
   function m.write(text)
-    m.writes[#m.writes + 1] = { x = m.x, y = m.y, text = text }
+    m.writes[#m.writes + 1] = { x = m.x, y = m.y, text = text, bg = m.bg }
     m.x = m.x + #text
   end
   function m.setTextColor() end
-  function m.setBackgroundColor() end
+  function m.setBackgroundColor(c) m.bg = c end
   function m.clear() m.writes = {} end
   function m.isColor() return true end
   function m.find(needle)
@@ -237,5 +237,54 @@ return function(t)
     ui.draw(H)
     t.eq(rechecked[1], "ow/east/s1/20")
     t.ok(mon.find("sector recheck started"), "result message")
+  end)
+
+  t.test("a touched sector is highlighted on the map and can be retested", function()
+    local function bgAt(x, y)
+      for i = #mon.writes, 1, -1 do
+        local w = mon.writes[i]
+        if w.y == y and x >= w.x and x < w.x + #w.text then return w.bg end
+      end
+    end
+    local rechecked = {}
+    H.actions.recheckSector = function(site, region, i, id)
+      rechecked[#rechecked + 1] = ("%s/%s/s%d/%s"):format(site, region, i, tostring(id))
+      return true, "sector recheck started"
+    end
+    local x, y = mon.find(" < back ")
+    ui.touch(H, x, y)
+    ui.draw(H)
+    _, y = mon.find("overworld")
+    ui.touch(H, 1, y)
+    ui.draw(H)
+    x, y = mon.find(" map ")
+    ui.touch(H, x, y)
+    ui.draw(H)
+    t.ok(mon.find("Map: region pit"), "map shows pit")
+    t.no(mon.find(" RETEST "), "no retest without a sector")
+    -- Sector s3 of pit: column 1, row 1 of the map, which starts at x 1, y 4.
+    ui.touch(H, 2, 5)
+    ui.draw(H)
+    t.eq(bgAt(2, 5), "magenta", "the touched cell is highlighted")
+    t.eq(bgAt(1, 5), "gray", "other cells keep their class colour")
+    t.ok(mon.find("s3: band 0/2"), "sector detail on the info line")
+    t.ok(mon.find(" LAYOUT "), "layout button stays")
+    t.ok(mon.find(" RECHECK "), "region recheck button stays")
+    x, y = mon.find(" RETEST ")
+    t.ok(x, "retest button for the touched sector")
+    ui.touch(H, x, y)
+    ui.draw(H)
+    t.eq(#rechecked, 0, "no retest before the confirm")
+    t.ok(mon.find("Retest pit s3, all bands?"), "confirm row")
+    x, y = mon.find(" YES ")
+    ui.touch(H, x, y)
+    ui.draw(H)
+    t.eq(rechecked[1], "ow/pit/s3/nil", "any turtle may take the sector")
+    t.ok(mon.find("sector recheck started"), "result message")
+    t.eq(bgAt(2, 5), "magenta", "the sector stays highlighted")
+    ui.touch(H, 2, 5)
+    ui.draw(H)
+    t.eq(bgAt(2, 5), "gray", "a second touch clears the highlight")
+    t.no(mon.find(" RETEST "), "no retest after the clear")
   end)
 end

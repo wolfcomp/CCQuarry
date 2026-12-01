@@ -863,7 +863,9 @@ Map cells (advanced monitor colour, and a character for monochrome):
 
 The last digit of a turtle id marks the sector of the turtle's held unit. With more sectors than map cells, one map cell shows a square of several sectors and takes the "worst" class (failed, then leased, started, not started, done).
 
-Touch a sector to see its current band, status, cursor, holder and skipped count on the info line. `[<]` and `[>]` change the region. `[pg-]` and `[pg+]` page the right panel.
+Touch a sector to see its current band, status, cursor, holder and skipped count on the info line. The map shows the touched cell in black on magenta (black on white on a monochrome monitor). Touch the cell again to clear the selection. `[<]` and `[>]` change the region. `[pg-]` and `[pg+]` page the right panel.
+
+With a sector selected, the info line also has `[RETEST]`. It asks `Retest <region> s<i>, all bands?` with `[YES]` and `[x]`, then makes every band of that sector PENDING again (`quarry recheck <site> <region> <sector>`). Only the holder of that sector gets `REVOKE`, and any turtle can take the sector next. A selected turtle's highlight takes the place of the sector highlight when both are in the same cell.
 
 `[RECHECK]` rechecks the region on the map. The bottom line first asks `Recheck <region>, all bands?` with `[YES]` and `[x]`, because a stray touch must not start it. A recheck is the same as `quarry recheck <site> <region>` (11.4).
 

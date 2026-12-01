@@ -43,6 +43,7 @@ local function setup(mon)
   C.done = c("green", colors.black)
   C.failed = c("red", colors.black)
   C.selected = c("white", colors.white)
+  C.picked = c("magenta", colors.white)
   C.color = color
 end
 
@@ -290,6 +291,11 @@ local function drawMap(H, site, x0, y0, mw, mh)
     selX = math.floor((selSector % reg.cols) / k)
     selY = math.floor(math.floor(selSector / reg.cols) / k)
   end
+  local pickX, pickY
+  if S.sector and S.sector.region == reg.name then
+    pickX = math.floor((S.sector.i % reg.cols) / k)
+    pickY = math.floor(math.floor(S.sector.i / reg.cols) / k)
+  end
   for my = 0, math.min(mh, math.ceil(reg.rows / k)) - 1 do
     for mx = 0, math.min(mw, math.ceil(reg.cols / k)) - 1 do
       local worst, worstSector, mark
@@ -304,13 +310,24 @@ local function drawMap(H, site, x0, y0, mw, mh)
       local ch = mark or CLASS_CHAR[worst]
       local fg = C.color and colors.black or C.fg
       local bg = C.color and C[worst] or C.bg
+      if mark then fg = C.color and colors.white or C.fg end
+      local isPicked = mx == pickX and my == pickY
       if mx == selX and my == selY then
         ch = tostring(sel.id):sub(-1)
-        fg, bg, mark = colors.black, C.selected, nil
+        fg, bg = colors.black, C.selected
+      elseif isPicked then
+        fg, bg = colors.black, C.picked
       end
-      at(x0 + mx, y0 + my, ch, mark and (C.color and colors.white or C.fg) or fg, bg)
+      at(x0 + mx, y0 + my, ch, fg, bg)
       local picked = worstSector
-      region(x0 + mx, y0 + my, x0 + mx, y0 + my, function() S.sector = { region = reg.name, i = picked.i } end)
+      region(x0 + mx, y0 + my, x0 + mx, y0 + my, function()
+        S.confirm = nil
+        if isPicked then
+          S.sector = nil
+        else
+          S.sector = { region = reg.name, i = picked.i }
+        end
+      end)
     end
   end
 end
@@ -570,9 +587,20 @@ local function drawSite(H)
       end)
     end
   else
-    at(1, Hh - 1, fit(info, multi and W - 19 or (reg and W - 10 or W)), infoColor)
-    if multi then button(W - 17, Hh - 1, "LAYOUT", function() S.confirm = "layout" end) end
-    if reg then button(W - 8, Hh - 1, "RECHECK", function() S.confirm = "recheck" end) end
+    local right = {}
+    if multi then right[#right + 1] = { "LAYOUT", function() S.confirm = "layout" end } end
+    local picked = reg and S.sector and S.sector.region == reg.name and plan.sector(reg, S.sector.i)
+    if picked then
+      right[#right + 1] = { "RETEST", function()
+        S.confirm = "retest"
+        S.target = { region = reg.name, i = picked.i }
+      end }
+    end
+    if reg then right[#right + 1] = { "RECHECK", function() S.confirm = "recheck" end } end
+    local x = W + 2
+    for _, b in ipairs(right) do x = x - #b[1] - 3 end
+    at(1, Hh - 1, fit(info, #right > 0 and x - 2 or W), infoColor)
+    for _, b in ipairs(right) do x = button(x, Hh - 1, b[1], b[2]) end
   end
   if S.confirm and reg then
     -- These actions reset work and take leases from turtles, so one stray touch must not start them.
